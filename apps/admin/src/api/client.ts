@@ -1,4 +1,5 @@
 import {
+  mapaAlmacenamiento,
   mapaEmpresa,
   mapaEmpresaDetalle,
   mapaEvento,
@@ -8,6 +9,8 @@ import {
   type ActualizarLicenciaInput,
   type ActivarLicenciaInput,
   type Admin,
+  type Almacenamiento,
+  type AlmacenamientoFila,
   type CodigoResultado,
   type CrearEmpresaInput,
   type CrearEmpresaResultado,
@@ -121,6 +124,53 @@ async function peticion<T>(ruta: string, opciones: OpcionesPeticion = {}): Promi
       `No se pudo conectar con ${API_URL}. Revisa que el backend esté en marcha.`,
       0
     );
+  } finally {
+    clearTimeout(temporizador);
+  }
+}
+
+async function peticionDescarga(
+  ruta: string,
+  opciones: OpcionesPeticion = {}
+): Promise<{ blob: Blob; cabeceras: Headers }> {
+  const token = tokenGuardado();
+  const controlador = new AbortController();
+  const temporizador = setTimeout(() => controlador.abort(), 30_000);
+
+  try {
+    const respuesta = await fetch(`${API_URL}${ruta}`, {
+      method: opciones.method ?? 'GET',
+      headers: {
+        Accept: 'application/gzip',
+        ...(opciones.body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+      body: opciones.body !== undefined ? JSON.stringify(opciones.body) : undefined,
+      signal: controlador.signal,
+    });
+
+    if (!respuesta.ok) {
+      const datos = (await respuesta.json().catch(() => null)) as
+        | { error?: string; message?: string }
+        | null;
+      if (respuesta.status === 401) {
+        limpiarSesion();
+        window.dispatchEvent(new Event(EVENTO_SESION_EXPIRADA));
+      }
+      throw new ErrorApi(
+        datos?.error ?? 'ERROR_API',
+        datos?.message ?? `La API respondió ${respuesta.status}`,
+        respuesta.status
+      );
+    }
+
+    return { blob: await respuesta.blob(), cabeceras: respuesta.headers };
+  } catch (error) {
+    if (error instanceof ErrorApi) throw error;
+    if (error instanceof DOMException && error.name === 'AbortError') {
+      throw new ErrorApi('TIEMPO_AGOTADO', 'La exportación tardó demasiado. Inténtalo de nuevo.', 0);
+    }
+    throw new ErrorApi('SIN_CONEXION', `No se pudo conectar con ${API_URL}.`, 0);
   } finally {
     clearTimeout(temporizador);
   }
@@ -452,5 +502,65 @@ export const apiControl = {
     peticion<void>(`/api/admin/empresas/${id}/permanente`, {
       method: 'DELETE',
       body: { nombre },
+    }),
+};
+
+export type TablaMantenimiento = 'auditoria' | 'sync_operations' | 'licencias_eventos';
+
+export interface FiltrosMantenimiento {
+  tabla: TablaMantenimiento;
+  hasta: string;
+  empresaId?: string;
+  estado?: 'aplicada' | 'rechazada';
+}
+
+export interface TablaMantenimientoInfo {
+  tabla: TablaMantenimiento;
+  filas: number;
+  elegibles: number;
+  tamano: string;
+  antigua: string | null;
+}
+
+export interface VistaPreviaMantenimiento {
+  tabla: TablaMantenimiento;
+  hasta: string;
+  empresaId: string | null;
+  estado: string | null;
+  filas: number;
+  bytes: number;
+}
+
+export const apiMantenimiento = {
+  tablas: async (): Promise<{ tablas: TablaMantenimientoInfo[]; resumen: Almacenamiento }> => {
+    const respuesta = await peticion<{
+      tablas: TablaMantenimientoInfo[];
+      resumen: AlmacenamientoFila;
+    }>('/api/admin/mantenimiento/tablas');
+    return { tablas: respuesta.tablas, resumen: mapaAlmacenamiento(respuesta.resumen) };
+  },
+
+  vistaPrevia: (filtros: FiltrosMantenimiento) =>
+    peticion<VistaPreviaMantenimiento>('/api/admin/mantenimiento/vista-previa', {
+      method: 'POST',
+      body: filtros,
+    }),
+
+  exportar: async (filtros: FiltrosMantenimiento) => {
+    const { blob, cabeceras } = await peticionDescarga('/api/admin/mantenimiento/exportar', {
+      method: 'POST',
+      body: filtros,
+    });
+    const exportToken = cabeceras.get('X-Export-Token');
+    if (!exportToken) {
+      throw new ErrorApi('EXPORT_SIN_TOKEN', 'El servidor no devolvió el token del export.', 0);
+    }
+    return { blob, exportToken };
+  },
+
+  limpiar: (datos: FiltrosMantenimiento & { exportToken: string; confirmacion: string }) =>
+    peticion<{ eliminadas: number; vacuum: boolean }>('/api/admin/mantenimiento/limpiar', {
+      method: 'POST',
+      body: datos,
     }),
 };

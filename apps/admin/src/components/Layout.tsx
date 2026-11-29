@@ -43,6 +43,7 @@ const SECCIONES: Array<{ titulo: string; enlaces: EnlaceNav[] }> = [
       { a: '/planes', etiqueta: 'Planes', icono: 'ticket' },
       { a: '/administradores', etiqueta: 'Administradores', icono: 'usuarios' },
       { a: '/control/auditoria', etiqueta: 'Auditoría', icono: 'reloj' },
+      { a: '/mantenimiento', etiqueta: 'Mantenimiento', icono: 'stock' },
     ],
   },
 ];

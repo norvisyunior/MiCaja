@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { withAdmin } from '../db';
 import { requireAdmin } from '../middleware/auth';
 import { asyncHandler } from '../middleware/async-handler';
+import { estadoAlmacenamiento } from '../services/almacenamiento';
 
 interface ConteosRow {
   empresas_total: number;
@@ -125,6 +126,7 @@ resumenRouter.get(
         conteos: conteos.rows[0],
         atencion: atencion.rows,
         eventos: eventos.rows,
+        almacenamiento: await estadoAlmacenamiento(client),
       };
     });
 

@@ -106,6 +106,41 @@ export interface LicenciaAtencion {
   finGracia: string;
 }
 
+export interface Almacenamiento {
+  bytes: number;
+  legible: string;
+  limiteBytes: number;
+  limiteLegible: string;
+  libreBytes: number;
+  libreLegible: string;
+  usadoPct: number;
+  actualizadoEn: string;
+}
+
+export interface AlmacenamientoFila {
+  bytes: number;
+  legible: string;
+  limite_bytes: number;
+  limite_legible: string;
+  libre_bytes: number;
+  libre_legible: string;
+  usado_pct: number;
+  actualizado_en: string;
+}
+
+export function mapaAlmacenamiento(fila: AlmacenamientoFila): Almacenamiento {
+  return {
+    bytes: fila.bytes,
+    legible: fila.legible,
+    limiteBytes: fila.limite_bytes,
+    limiteLegible: fila.limite_legible,
+    libreBytes: fila.libre_bytes,
+    libreLegible: fila.libre_legible,
+    usadoPct: fila.usado_pct,
+    actualizadoEn: fila.actualizado_en,
+  };
+}
+
 export interface Resumen {
   conteos: {
     empresasTotal: number;
@@ -125,6 +160,7 @@ export interface Resumen {
   };
   atencion: LicenciaAtencion[];
   eventos: Evento[];
+  almacenamiento: Almacenamiento;
 }
 
 export interface CrearEmpresaInput {
@@ -376,6 +412,7 @@ export function mapaResumen(respuesta: {
     fin_gracia: string;
   }>;
   eventos: EventoFila[];
+  almacenamiento: AlmacenamientoFila;
 }): Resumen {
   const c = respuesta.conteos;
   return {
@@ -406,6 +443,7 @@ export function mapaResumen(respuesta: {
       finGracia: fila.fin_gracia,
     })),
     eventos: respuesta.eventos.map(mapaEvento),
+    almacenamiento: mapaAlmacenamiento(respuesta.almacenamiento),
   };
 }
 

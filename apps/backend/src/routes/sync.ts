@@ -80,9 +80,27 @@ syncRouter.post(
             [dispositivo.empresaId, operacion.operationId]
           );
           const fila = previa.rows[0];
-          // Un `operation_id` es de la terminal que lo creó. Si otra terminal
-          // del mismo negocio lo reutiliza, no debe recibir el resultado ajeno
-          // ni reaplicarlo con otro payload.
+          if (!fila) {
+            const tumba = await client.query<{ estado: string; dispositivo_id: string }>(
+              `select estado, dispositivo_id from sync_operation_tombstones
+               where empresa_id = $1 and operation_id = $2`,
+              [dispositivo.empresaId, operacion.operationId]
+            );
+            const registrada = tumba.rows[0];
+            if (registrada) {
+              if (registrada.dispositivo_id !== dispositivo.deviceId) {
+                return {
+                  operationId: operacion.operationId,
+                  estado: 'rechazada' as const,
+                  error: 'OPERACION_DE_OTRO_DISPOSITIVO',
+                };
+              }
+              return {
+                operationId: operacion.operationId,
+                estado: registrada.estado as SyncOperationResult['estado'],
+              };
+            }
+          }
           if (fila && fila.dispositivo_id !== dispositivo.deviceId) {
             return {
               operationId: operacion.operationId,

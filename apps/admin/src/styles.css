@@ -1276,6 +1276,103 @@ svg {
   line-height: 1.4;
 }
 
+.almacenamiento {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 16px 18px;
+  border: 1px solid var(--linea);
+  border-radius: 13px;
+  background: var(--papel-alto);
+}
+
+.almacenamiento__cabecera {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.almacenamiento__etiqueta {
+  display: block;
+  color: var(--tinta-suave);
+  font-family: var(--mono);
+  font-size: 9px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.almacenamiento__valor {
+  display: block;
+  margin-top: 3px;
+  font-size: 22px;
+  font-weight: 750;
+  letter-spacing: -0.03em;
+}
+
+.almacenamiento__valor span {
+  color: var(--tinta-suave);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0;
+}
+
+.almacenamiento__porcentaje {
+  padding: 4px 9px;
+  border-radius: 999px;
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.almacenamiento__porcentaje--ok {
+  background: var(--verde-claro);
+  color: var(--verde);
+}
+
+.almacenamiento__porcentaje--aviso {
+  background: var(--ambar-claro);
+  color: var(--ambar);
+}
+
+.almacenamiento__porcentaje--peligro {
+  background: var(--rojo-claro);
+  color: var(--rojo);
+}
+
+.almacenamiento__barra {
+  height: 8px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--neutro-claro);
+}
+
+.almacenamiento__relleno {
+  height: 100%;
+  border-radius: inherit;
+  transition: width 0.2s ease;
+}
+
+.almacenamiento__relleno--ok {
+  background: var(--verde);
+}
+
+.almacenamiento__relleno--aviso {
+  background: var(--ambar);
+}
+
+.almacenamiento__relleno--peligro {
+  background: var(--rojo);
+}
+
+.almacenamiento__pie {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  color: var(--tinta-suave);
+  font-size: 10.5px;
+}
+
 .lista-atencion {
   display: flex;
   flex-direction: column;
@@ -1576,6 +1673,12 @@ a.celda-principal:hover {
   color: var(--tinta-suave);
   font-size: 10.5px;
   line-height: 1.35;
+}
+
+.tabla .celda-fecha {
+  color: var(--tinta-suave);
+  font-size: 10.5px;
+  white-space: nowrap;
 }
 
 .celda-estado {

@@ -28,6 +28,7 @@ export function createApp(): express.Express {
     cors({
       origin: corsOrigins,
       credentials: false,
+      exposedHeaders: ['X-Export-Token'],
     })
   );
   app.use(express.json({ limit: '6mb' }));
