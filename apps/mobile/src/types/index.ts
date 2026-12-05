@@ -35,7 +35,6 @@ export interface Producto {
   costo: number | null;
   emoji: string;
   color: string;
-  imagen: string | null;
   orden: number;
   activo: boolean;
   stock: number;
@@ -91,6 +90,7 @@ export interface TurnoCaja {
   id: number;
   uuid?: string;
   usuarioId: number;
+  cerradoPorUsuarioId: number | null;
   apertura: string;
   cierre: string | null;
   fondoInicial: number;

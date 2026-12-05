@@ -2,7 +2,6 @@
 import {
   Animated,
   FlatList,
-  Image,
   Platform,
   Pressable,
   StyleSheet,
@@ -55,7 +54,6 @@ const FORMAS: { id: FormaPago; icono: 'payments' | 'phone-android' | 'account-ba
   { id: 'efectivo', icono: 'payments' },
   { id: 'transfermovil', icono: 'phone-android' },
   { id: 'enzona', icono: 'phone-android' },
-  { id: 'transferencia', icono: 'account-balance-wallet' },
   { id: 'mixto', icono: 'swap-horiz' },
 ];
 
@@ -95,7 +93,7 @@ export default function PosScreen() {
 
   const lineas = useCarrito((s) => s.lineas);
   const descuentoPct = useCarrito((s) => s.descuentoPct);
-  const { agregar, aumentar, disminuir, quitarLinea, vaciar, setDescuento } = useCarrito();
+  const { agregar, aumentar, disminuir, quitarLinea, vaciar } = useCarrito();
   const totales = usarTotales();
 
   const entradaLista = useRef(new Animated.Value(0)).current;
@@ -170,7 +168,7 @@ export default function PosScreen() {
       mostrarAviso('Stock insuficiente', `Solo quedan ${p.stock} unidades de ${p.nombre}.`);
       return;
     }
-    agregar({ productoId: p.id, nombre: p.nombre, emoji: p.emoji, color: p.color, imagen: p.imagen, precio: p.precio });
+    agregar({ productoId: p.id, nombre: p.nombre, emoji: p.emoji, color: p.color, precio: p.precio });
   }
 
   function aumentarLinea(i: number) {
@@ -455,11 +453,7 @@ export default function PosScreen() {
                   ]}
                 >
                   <View style={[styles.productoTile, { backgroundColor: colores.superficieSuave }]}>
-                    {item.imagen ? (
-                      <Image source={{ uri: item.imagen }} style={StyleSheet.absoluteFill} resizeMode="cover" />
-                    ) : (
-                      <Text style={styles.productoEmoji}>{item.emoji}</Text>
-                    )}
+                    <Text style={styles.productoEmoji}>{item.emoji}</Text>
                   </View>
                   <View style={{ flex: 1 }}>
                     <Text style={[styles.productoNombre, { color: colores.texto }]} numberOfLines={1}>
@@ -548,16 +542,6 @@ export default function PosScreen() {
                 {formatearDinero(totales.subtotal, simbolo)}
               </Text>
             </View>
-            {descuentoPct > 0 ? (
-              <View style={styles.filaTotal}>
-                <Text style={[styles.textoFila, { color: colores.textoSuave }]}>
-                  Descuento ({descuentoPct}%)
-                </Text>
-                <Text style={[styles.valorFila, { color: colores.primario }]}>
-                  −{formatearDinero(totales.subtotal - totales.total, simbolo)}
-                </Text>
-              </View>
-            ) : null}
             <View style={[styles.filaTotal, { marginTop: spacing.xs }]}>
               <Text style={[styles.textoTotal, { color: colores.texto }]}>Total</Text>
               <Text style={[styles.valorTotal, { color: colores.texto }]}>
@@ -574,27 +558,6 @@ export default function PosScreen() {
           </View>
         }
       >
-        <View style={styles.descuento}>
-          <View style={{ flex: 1 }}>
-            <Campo
-              etiqueta="Descuento (%)"
-              valor={descuentoPct === 0 ? '' : String(descuentoPct)}
-              onChange={(t) => setDescuento(parsearMonto(t))}
-              teclado="numeric"
-              placeholder="0"
-            />
-          </View>
-          <View style={styles.chipsDescuento}>
-            {[5, 10, 15, 20].map((d) => (
-              <Chip
-                key={d}
-                etiqueta={`${d}%`}
-                activo={descuentoPct === d}
-                onPress={() => setDescuento(descuentoPct === d ? 0 : d)}
-              />
-            ))}
-          </View>
-        </View>
         {lineas.length === 0 ? (
           <ListaVacia emoji="🛒" titulo="Carrito vacío" subtitulo="Toca un producto para agregarlo" />
         ) : (
@@ -607,11 +570,7 @@ export default function PosScreen() {
                 <View style={styles.linea}>
                   <View style={styles.lineaInfo}>
                     <View style={[styles.lineaEmoji, { backgroundColor: colores.superficieSuave }]}>
-                      {l.imagen ? (
-                        <Image source={{ uri: l.imagen }} style={StyleSheet.absoluteFill} resizeMode="cover" />
-                      ) : (
-                        <Text style={{ fontSize: 21 }}>{l.emoji}</Text>
-                      )}
+                      <Text style={{ fontSize: 21 }}>{l.emoji}</Text>
                     </View>
                     <View style={{ flex: 1 }}>
                       <Text style={[styles.lineaNombre, { color: colores.texto }]} numberOfLines={1}>
@@ -738,29 +697,6 @@ export default function PosScreen() {
               sufijo={simbolo}
               autoFocus
             />
-            <View style={styles.efectivos}>
-              <Chip
-                etiqueta="Exacto"
-                activo={parsearMonto(montoTexto) === totales.total}
-                onPress={() => setMontoTexto(String(totales.total))}
-              />
-              {[100, 200, 500, 1000].map((m) => (
-                <Chip
-                  key={m}
-                  etiqueta={String(m)}
-                  activo={parsearMonto(montoTexto) === m}
-                  onPress={() => setMontoTexto(String(m))}
-                />
-              ))}
-            </View>
-            {cambio > 0 ? (
-              <View style={[styles.cambio, { backgroundColor: colores.exitoSuave }]}>
-                <MaterialIcons name="currency-exchange" size={18} color={colores.exito} />
-                <Text style={[styles.cambioTexto, { color: colores.exito }]}>
-                  Cambio: {formatearDinero(cambio, simbolo)}
-                </Text>
-              </View>
-            ) : null}
           </>
         ) : formaPago === 'mixto' ? (
           <>
@@ -974,8 +910,6 @@ const styles = StyleSheet.create({
   },
   lineaNombre: { fontSize: typography.cuerpo, fontFamily: fuentes.semibold },
   lineaPrecio: { fontSize: typography.cuerpoChico, fontFamily: fuentes.regular },
-  descuento: { flexDirection: 'row', alignItems: 'flex-end', gap: spacing.md, marginBottom: spacing.md },
-  chipsDescuento: { flexDirection: 'row', gap: spacing.xs, paddingBottom: 10 },
   filaTotal: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -1019,16 +953,6 @@ const styles = StyleSheet.create({
     fontVariant: ['tabular-nums'],
     letterSpacing: -1,
   },
-  efectivos: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, marginTop: spacing.xs },
-  cambio: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-    borderRadius: radius.md,
-    padding: spacing.md,
-    marginTop: spacing.md,
-  },
-  cambioTexto: { fontFamily: fuentes.semibold, fontSize: typography.cuerpo },
   errorPago: { fontFamily: fuentes.semibold, marginTop: spacing.sm },
   digitalInfo: {
     flexDirection: 'row',

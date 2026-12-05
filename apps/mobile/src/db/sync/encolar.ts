@@ -59,7 +59,6 @@ interface FilaProductoOutbox {
   costo_unitario: number | null;
   emoji: string;
   color: string;
-  imagen: string | null;
   orden: number;
   activo: number;
   stock: number;
@@ -94,6 +93,7 @@ interface FilaUsuarioOutbox {
 interface FilaTurnoOutbox {
   uuid: string | null;
   usuario_uuid: string | null;
+  cerrado_uuid: string | null;
   apertura: string;
   cierre: string | null;
   fondo_inicial: number;
@@ -220,7 +220,7 @@ export async function encolarProductoUpsert(
   prioridad: 1 | 2 = 1
 ): Promise<void> {
   const fila = await db.getFirstAsync<FilaProductoOutbox>(
-    `SELECT p.id, p.uuid, p.nombre, p.precio, p.costo_unitario, p.emoji, p.color, p.imagen,
+    `SELECT p.id, p.uuid, p.nombre, p.precio, p.costo_unitario, p.emoji, p.color,
             p.orden, p.activo, p.stock, p.stock_minimo, p.version, p.deleted_at,
             c.uuid AS categoria_uuid
      FROM productos p
@@ -243,7 +243,6 @@ export async function encolarProductoUpsert(
       costoUnitario: fila.costo_unitario ?? null,
       emoji: fila.emoji,
       color: fila.color,
-      imagen: fila.imagen,
       orden: fila.orden,
       activo: fila.activo === 1,
       stock: await stockParaServidor(db, fila.uuid, fila.stock),
@@ -350,12 +349,13 @@ export async function encolarTurnoApertura(
   turnoId: number
 ): Promise<void> {
   const fila = await db.getFirstAsync<FilaTurnoOutbox>(
-    `SELECT t.uuid, u.uuid AS usuario_uuid, t.apertura, t.cierre,
+    `SELECT t.uuid, u.uuid AS usuario_uuid, u2.uuid AS cerrado_uuid, t.apertura, t.cierre,
             t.fondo_inicial, t.efectivo_esperado, t.observacion_diferencia,
             t.ventas_count, t.total_esperado, t.desglose_json,
             t.dinero_real, t.diferencia, t.estado
      FROM turnos_caja t
      LEFT JOIN usuarios u ON u.id = t.usuario_id
+     LEFT JOIN usuarios u2 ON u2.id = t.cerrado_por_usuario_id
      WHERE t.id = ?`,
     turnoId
   );
@@ -382,12 +382,13 @@ export async function encolarTurnoCierre(
   turnoId: number
 ): Promise<void> {
   const fila = await db.getFirstAsync<FilaTurnoOutbox>(
-    `SELECT t.uuid, u.uuid AS usuario_uuid, t.apertura, t.cierre,
+    `SELECT t.uuid, u.uuid AS usuario_uuid, u2.uuid AS cerrado_uuid, t.apertura, t.cierre,
             t.fondo_inicial, t.efectivo_esperado, t.observacion_diferencia,
             t.ventas_count, t.total_esperado, t.desglose_json,
             t.dinero_real, t.diferencia, t.estado
      FROM turnos_caja t
      LEFT JOIN usuarios u ON u.id = t.usuario_id
+     LEFT JOIN usuarios u2 ON u2.id = t.cerrado_por_usuario_id
      WHERE t.id = ?`,
     turnoId
   );
@@ -410,6 +411,7 @@ export async function encolarTurnoCierre(
       diferencia: fila.diferencia,
       efectivoEsperado: fila.efectivo_esperado ?? 0,
       observacion: fila.observacion_diferencia,
+      cerradoPor: fila.cerrado_uuid ?? fila.usuario_uuid,
     },
   });
 }

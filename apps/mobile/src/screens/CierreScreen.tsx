@@ -163,9 +163,10 @@ export default function CierreScreen({
           totalVendido: resumen.totalVendido,
           efectivoEsperado: resumen.efectivoEsperado,
           desglose: resumen.desglose,
-        },
-        observacion.trim() || null
-      );
+          },
+          usuario?.id ?? 0,
+          observacion.trim() || null
+        );
       setResultado(cerrado);
       setTurno(null);
       pedirSyncAhora();
@@ -234,7 +235,13 @@ export default function CierreScreen({
                     </View>
                   ))
                 )}
-                <Boton titulo="Abrir caja" icono="lock-open" onPress={() => void abrirCaja()} estilo={{ marginTop: spacing.md }} />
+                <Boton
+                  titulo="Abrir caja"
+                  icono="lock-open"
+                  onPress={() => void abrirCaja()}
+                  bloqueado={fondoTexto.trim() === ''}
+                  estilo={{ marginTop: spacing.md }}
+                />
               </Tarjeta>
             </>
           ) : resumen ? (

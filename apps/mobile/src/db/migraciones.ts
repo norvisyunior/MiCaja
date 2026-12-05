@@ -1,7 +1,6 @@
 import * as Crypto from 'expo-crypto';
 import { Platform } from 'react-native';
 import type { SQLiteDatabase } from 'expo-sqlite';
-import { imagenArchivoADataUri } from '../utils/imagenes';
 import { crearPinHash, esPinHasheado } from '../utils/pin';
 import { generarUsuarioDesdeNombre, normalizarUsuario } from '../utils/usuario';
 
@@ -32,6 +31,54 @@ async function agregarColumnas(
     .map(([nombre, definicion]) => `ALTER TABLE "${tabla}" ADD COLUMN ${nombre} ${definicion}`);
   if (faltantes.length > 0) {
     await db.execAsync(faltantes.join(';'));
+  }
+}
+
+export async function asegurarSinImagenesProducto(db: SQLiteDatabase): Promise<void> {
+  if (!(await existeTabla(db, 'productos'))) return;
+  if (!(await columnasDeTabla(db, 'productos')).has('imagen')) return;
+
+  try {
+    await db.execAsync(`ALTER TABLE productos DROP COLUMN imagen`);
+    return;
+  } catch {
+    // SQLite antiguo: se reconstruye la tabla sin la columna.
+  }
+
+  await db.execAsync(`PRAGMA foreign_keys = OFF`);
+  try {
+    await db.execAsync(`
+      CREATE TABLE productos_sin_imagen (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        uuid TEXT,
+        empresa_id TEXT NOT NULL DEFAULT '',
+        categoria_id INTEGER REFERENCES categorias(id) ON DELETE SET NULL,
+        nombre TEXT NOT NULL,
+        precio REAL NOT NULL DEFAULT 0,
+        costo_unitario REAL,
+        emoji TEXT NOT NULL DEFAULT '🍽️',
+        color TEXT NOT NULL DEFAULT '#0EA5E9',
+        orden INTEGER NOT NULL DEFAULT 0,
+        activo INTEGER NOT NULL DEFAULT 1,
+        stock INTEGER NOT NULL DEFAULT 0,
+        stock_minimo INTEGER NOT NULL DEFAULT 5,
+        version INTEGER NOT NULL DEFAULT 1,
+        updated_at TEXT,
+        deleted_at TEXT
+      );
+      INSERT INTO productos_sin_imagen
+        (id, uuid, empresa_id, categoria_id, nombre, precio, costo_unitario, emoji, color,
+         orden, activo, stock, stock_minimo, version, updated_at, deleted_at)
+      SELECT id, uuid, empresa_id, categoria_id, nombre, precio, costo_unitario, emoji, color,
+             orden, activo, stock, stock_minimo, version, updated_at, deleted_at
+      FROM productos;
+      DROP TABLE productos;
+      ALTER TABLE productos_sin_imagen RENAME TO productos;
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_productos_uuid ON productos(uuid);
+      CREATE INDEX IF NOT EXISTS idx_productos_empresa ON productos(empresa_id, activo);
+    `);
+  } finally {
+    await db.execAsync(`PRAGMA foreign_keys = ON`);
   }
 }
 
@@ -351,6 +398,7 @@ export async function asegurarEstructuraV10(db: SQLiteDatabase): Promise<void> {
     ['version', 'INTEGER NOT NULL DEFAULT 1'],
   ]);
   await agregarColumnas(db, 'turnos_caja', [
+    ['cerrado_por_usuario_id', 'INTEGER'],
     ['fondo_inicial', 'REAL NOT NULL DEFAULT 0'],
     ['efectivo_esperado', 'REAL NOT NULL DEFAULT 0'],
     ['observacion_diferencia', 'TEXT'],
@@ -438,6 +486,12 @@ export async function asegurarEstructuraV10(db: SQLiteDatabase): Promise<void> {
       ON conteos_inventario(turno_id, deleted_at);
     CREATE INDEX IF NOT EXISTS idx_gastos_empresa_fecha ON gastos(empresa_id, fecha);
   `);
+
+  await db.runAsync(
+    `UPDATE turnos_caja
+        SET cerrado_por_usuario_id = usuario_id
+      WHERE cierre IS NOT NULL AND cerrado_por_usuario_id IS NULL`
+  );
 }
 
 /**
@@ -495,13 +549,12 @@ export async function migrarBase(db: SQLiteDatabase) {
     if (!nombres.has('stock_minimo')) {
       alteraciones.push('ALTER TABLE productos ADD COLUMN stock_minimo INTEGER NOT NULL DEFAULT 5');
     }
-    if (!nombres.has('imagen')) {
-      alteraciones.push('ALTER TABLE productos ADD COLUMN imagen TEXT');
-    }
     if (alteraciones.length > 0) {
       await db.execAsync(alteraciones.join(';'));
     }
   }
+
+  await asegurarSinImagenesProducto(db);
 
   // Autocuración de las columnas de seguridad del PIN.
   const tablaUsuarios = await db.getFirstAsync<{ n: number }>(
@@ -584,7 +637,6 @@ export async function migrarBase(db: SQLiteDatabase) {
         precio REAL NOT NULL DEFAULT 0,
         emoji TEXT NOT NULL DEFAULT '🍽️',
         color TEXT NOT NULL DEFAULT '#0EA5E9',
-        imagen TEXT,
         orden INTEGER NOT NULL DEFAULT 0,
         activo INTEGER NOT NULL DEFAULT 1,
         stock INTEGER NOT NULL DEFAULT 0,
@@ -594,6 +646,7 @@ export async function migrarBase(db: SQLiteDatabase) {
       CREATE TABLE IF NOT EXISTS turnos_caja (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         usuario_id INTEGER NOT NULL REFERENCES usuarios(id),
+        cerrado_por_usuario_id INTEGER REFERENCES usuarios(id),
         apertura TEXT NOT NULL,
         cierre TEXT,
         ventas_count INTEGER NOT NULL DEFAULT 0,
@@ -644,16 +697,6 @@ export async function migrarBase(db: SQLiteDatabase) {
   }
 
   if (versionActual < DATABASE_VERSION) {
-    if (versionActual < 4) {
-      const productos = await db.getAllAsync<{ id: number; imagen: string | null }>(
-        `SELECT id, imagen FROM productos WHERE imagen IS NOT NULL AND imagen LIKE 'file://%'`
-      );
-      for (const p of productos) {
-        const dataUri = await imagenArchivoADataUri(p.imagen!);
-        await db.runAsync(`UPDATE productos SET imagen = ? WHERE id = ?`, dataUri, p.id);
-      }
-    }
-
     // v5: convertir los PIN en texto plano a hashes con sal.
     if (versionActual < 5) {
       const usuarios = await db.getAllAsync<{ id: number; pin: string }>(

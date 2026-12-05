@@ -44,7 +44,6 @@ const crearProductoSchema = z.object({
   costoUnitario: montoSchema.nullable().optional(),
   emoji: z.string().max(16).default('🍽️'),
   color: colorSchema.default('#0EA5E9'),
-  imagen: z.string().max(2_000_000).nullable().optional(),
   orden: z.number().int().min(-1_000_000).max(1_000_000).default(0),
   activo: z.boolean().default(true),
   stockMinimo: stockSchema.default(0),
@@ -58,8 +57,7 @@ const editarProductoSchema = z
     costoUnitario: montoSchema.nullable().optional(),
     emoji: z.string().max(16).optional(),
     color: colorSchema.optional(),
-    imagen: z.string().max(2_000_000).nullable().optional(),
-    orden: z.number().int().min(-1_000_000).max(1_000_000).optional(),
+      orden: z.number().int().min(-1_000_000).max(1_000_000).optional(),
     activo: z.boolean().optional(),
     stockMinimo: stockSchema.optional(),
   })
@@ -93,7 +91,6 @@ interface FilaProducto {
   costo_unitario: string | null;
   emoji: string;
   color: string;
-  imagen: string | null;
   orden: number;
   activo: boolean;
   stock_actual: string;
@@ -253,7 +250,7 @@ adminCatalogoRouter.get(
     const resultado = await withAdmin((client) =>
       client.query<FilaProducto>(
         `select id, empresa_id, categoria_id, nombre, precio, costo_unitario, emoji, color,
-                imagen, orden, activo, stock_actual, stock_minimo, version,
+                orden, activo, stock_actual, stock_minimo, version,
                 created_at, updated_at, deleted_at, count(*) over()::int as total
          from productos
          ${filtro}
@@ -276,10 +273,10 @@ adminCatalogoRouter.post(
       const producto = await client.query<Omit<FilaProducto, 'total'>>(
         `insert into productos
            (empresa_id, categoria_id, nombre, precio, costo_unitario, emoji, color,
-            imagen, orden, activo, stock_minimo)
-         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
-         returning id, empresa_id, categoria_id, nombre, precio, costo_unitario, emoji,
-                   color, imagen, orden, activo, stock_actual, stock_minimo, version,
+             orden, activo, stock_minimo)
+          values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+          returning id, empresa_id, categoria_id, nombre, precio, costo_unitario, emoji,
+                    color, orden, activo, stock_actual, stock_minimo, version,
                    created_at, updated_at, deleted_at`,
         [
           datos.empresaId,
@@ -289,7 +286,6 @@ adminCatalogoRouter.post(
           datos.costoUnitario ?? null,
           datos.emoji,
           datos.color,
-          datos.imagen ?? null,
           datos.orden,
           datos.activo,
           datos.stockMinimo,
@@ -329,15 +325,14 @@ adminCatalogoRouter.patch(
            precio = coalesce($4, precio),
            costo_unitario = coalesce($5, costo_unitario),
            emoji = coalesce($6, emoji),
-           color = coalesce($7, color),
-           imagen = coalesce($8, imagen),
-           orden = coalesce($9, orden),
-           activo = coalesce($10, activo),
-           stock_minimo = coalesce($11, stock_minimo),
-           version = version + 1
-         where id = $1 and deleted_at is null
-         returning id, empresa_id, categoria_id, nombre, precio, costo_unitario, emoji,
-                   color, imagen, orden, activo, stock_actual, stock_minimo, version,
+            color = coalesce($7, color),
+            orden = coalesce($8, orden),
+            activo = coalesce($9, activo),
+            stock_minimo = coalesce($10, stock_minimo),
+            version = version + 1
+          where id = $1 and deleted_at is null
+          returning id, empresa_id, categoria_id, nombre, precio, costo_unitario, emoji,
+                    color, orden, activo, stock_actual, stock_minimo, version,
                    created_at, updated_at, deleted_at`,
         [
           id,
@@ -347,7 +342,6 @@ adminCatalogoRouter.patch(
           datos.costoUnitario ?? null,
           datos.emoji ?? null,
           datos.color ?? null,
-          datos.imagen ?? null,
           datos.orden ?? null,
           datos.activo ?? null,
           datos.stockMinimo ?? null,

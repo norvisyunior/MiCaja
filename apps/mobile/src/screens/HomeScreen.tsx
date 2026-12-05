@@ -1,5 +1,5 @@
 ﻿import { useCallback, useRef, useState } from 'react';
-import { ActivityIndicator, Animated, Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Animated, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useNavigation, useFocusEffect } from '@react-navigation/native';
 import type { NavigationProp } from '@react-navigation/native';
 import { useSQLiteContext } from 'expo-sqlite';
@@ -352,13 +352,7 @@ export default function HomeScreen() {
                       { backgroundColor: colores.primarioSuave },
                     ]}
                   >
-                    {resumen?.topProducto ? resumen.topProducto.imagen ? (
-                      <Image
-                        source={{ uri: resumen.topProducto.imagen }}
-                        style={styles.miniImagen}
-                        resizeMode="cover"
-                      />
-                    ) : (
+                    {resumen?.topProducto ? (
                       <Text style={{ fontSize: 20 }}>{resumen.topProducto.emoji}</Text>
                     ) : (
                       <MaterialIcons name="emoji-events" size={18} color={colores.textoSuave} />
@@ -664,7 +658,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     overflow: 'hidden',
   },
-  miniImagen: { width: '100%', height: '100%' },
   miniTitulo: {
     fontSize: typography.cuerpo,
     fontFamily: fuentes.semibold,

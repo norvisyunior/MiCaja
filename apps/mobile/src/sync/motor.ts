@@ -149,7 +149,6 @@ async function aplicarProducto(db: SQLiteDatabase, cambio: CambioSync): Promise<
     costoUnitario: number | null;
     emoji: string;
     color: string;
-    imagen: string | null;
     orden: number;
     activo: boolean;
     stock: number;
@@ -167,18 +166,17 @@ async function aplicarProducto(db: SQLiteDatabase, cambio: CambioSync): Promise<
 
   await db.runAsync(
      `INSERT INTO productos
-        (uuid, empresa_id, categoria_id, nombre, precio, costo_unitario, emoji, color, imagen,
-         orden, activo, stock, stock_minimo, version, updated_at, deleted_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         (uuid, empresa_id, categoria_id, nombre, precio, costo_unitario, emoji, color,
+          orden, activo, stock, stock_minimo, version, updated_at, deleted_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(uuid) DO UPDATE SET
         categoria_id = excluded.categoria_id,
         nombre = excluded.nombre,
         precio = excluded.precio,
         costo_unitario = excluded.costo_unitario,
         emoji = excluded.emoji,
-       color = excluded.color,
-       imagen = excluded.imagen,
-       orden = excluded.orden,
+        color = excluded.color,
+        orden = excluded.orden,
        activo = excluded.activo,
        stock = excluded.stock,
        stock_minimo = excluded.stock_minimo,
@@ -194,7 +192,6 @@ async function aplicarProducto(db: SQLiteDatabase, cambio: CambioSync): Promise<
     data.costoUnitario ?? null,
     data.emoji,
     data.color,
-    data.imagen,
     data.orden,
     data.activo ? 1 : 0,
     data.stock,
@@ -253,6 +250,7 @@ async function aplicarTurno(db: SQLiteDatabase, cambio: CambioSync): Promise<boo
     id: string;
     dispositivoId: string;
     usuarioId: string;
+    cerradoPor: string | null;
     apertura: string;
     cierre: string | null;
     estado: string;
@@ -273,16 +271,23 @@ async function aplicarTurno(db: SQLiteDatabase, cambio: CambioSync): Promise<boo
   // reintenta cuando la cuenta llegue en otra página del pull.
   if (!usuario) return false;
 
+  const cerrado = data.cerradoPor
+    ? await db.getFirstAsync<{ id: number }>(`SELECT id FROM usuarios WHERE uuid = ?`, data.cerradoPor)
+    : usuario;
+  const cerradoId = cerrado?.id ?? usuario.id;
+
   const contexto = await obtenerContextoLocal(db);
+  const dispositivoServidor = (await leerSetting(db, CLAVE_DISPOSITIVO_SERVIDOR)) ?? '';
   await db.runAsync(
     `INSERT INTO turnos_caja
-       (uuid, empresa_id, device_id, usuario_id, apertura, cierre, fondo_inicial,
-        efectivo_esperado, observacion_diferencia, ventas_count, total_esperado,
+       (uuid, empresa_id, device_id, usuario_id, cerrado_por_usuario_id, apertura, cierre,
+        fondo_inicial, efectivo_esperado, observacion_diferencia, ventas_count, total_esperado,
         desglose_json, dinero_real, diferencia, estado, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(uuid) DO UPDATE SET
-       usuario_id = excluded.usuario_id,
-       apertura = excluded.apertura,
+        usuario_id = excluded.usuario_id,
+        cerrado_por_usuario_id = excluded.cerrado_por_usuario_id,
+        apertura = excluded.apertura,
        cierre = excluded.cierre,
        fondo_inicial = excluded.fondo_inicial,
        efectivo_esperado = excluded.efectivo_esperado,
@@ -293,12 +298,17 @@ async function aplicarTurno(db: SQLiteDatabase, cambio: CambioSync): Promise<boo
        dinero_real = excluded.dinero_real,
        diferencia = excluded.diferencia,
        estado = excluded.estado,
+       device_id = CASE
+         WHEN turnos_caja.device_id = ? OR turnos_caja.device_id = ? THEN turnos_caja.device_id
+         ELSE excluded.device_id
+       END,
        updated_at = excluded.updated_at`,
     data.id,
     contexto.empresaId,
     data.dispositivoId,
     usuario.id,
-     data.apertura,
+    cerradoId,
+      data.apertura,
      data.cierre,
      data.fondoInicial ?? 0,
      data.efectivoEsperado ?? 0,
@@ -309,7 +319,9 @@ async function aplicarTurno(db: SQLiteDatabase, cambio: CambioSync): Promise<boo
     data.dineroReal,
     data.diferencia,
     data.estado === 'abierto' ? 'abierto' : 'cerrado',
-    cambio.updatedAt
+    cambio.updatedAt,
+    contexto.deviceId,
+    dispositivoServidor
   );
   return true;
 }

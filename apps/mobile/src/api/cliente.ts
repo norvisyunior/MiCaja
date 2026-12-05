@@ -186,7 +186,8 @@ async function solicitar<T>(
   db: SQLiteDatabase,
   ruta: string,
   init: RequestInit,
-  conToken = true
+  conToken = true,
+  timeoutMs = 15_000
 ): Promise<T> {
   const base = await leerUrlServidor(db);
   const token = conToken ? await leerTokenDispositivo(db) : null;
@@ -195,7 +196,7 @@ async function solicitar<T>(
   }
 
   const controlador = new AbortController();
-  const temporizador = setTimeout(() => controlador.abort(), 15_000);
+  const temporizador = setTimeout(() => controlador.abort(), timeoutMs);
 
   try {
     const respuesta = await fetch(`${base}${ruta}`, {
@@ -307,7 +308,8 @@ export async function loginUsuarioGlobal(
       method: 'POST',
       body: JSON.stringify(input),
     },
-    false
+    false,
+    45_000
   );
 }
 

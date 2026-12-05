@@ -131,7 +131,6 @@ export const productoInputSchema = z.object({
   costoUnitario: z.number().finite().min(0).max(MAX_MONTO).nullable().optional(),
   emoji: z.string().max(16).default('🍽️'),
   color: z.string().regex(/^#[0-9a-fA-F]{6}$/).default('#0EA5E9'),
-  imagen: z.string().max(2_000_000).nullable().optional(),
   orden: z.number().int().min(-1_000_000).max(1_000_000).default(0),
   activo: z.boolean().default(true),
   stockMinimo: z.number().finite().min(0).max(MAX_STOCK).default(0),

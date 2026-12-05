@@ -72,6 +72,7 @@ const turnoCierreSchema = z.object({
   diferencia: numeroFinito.min(-MAX_MONTO).max(MAX_MONTO),
   efectivoEsperado: montoSchema.default(0),
   observacion: z.string().trim().max(200).nullable().optional(),
+  cerradoPor: uuidSchema.optional(),
 });
 
 const productoUpsertSchema = z.object({
@@ -81,7 +82,6 @@ const productoUpsertSchema = z.object({
   precio: montoSchema,
   emoji: z.string().max(16).default('🍽️'),
   color: z.string().regex(/^#[0-9a-fA-F]{6}$/).default('#0EA5E9'),
-  imagen: z.string().max(2_000_000).nullable().optional(),
   orden: z.number().int().min(-1_000_000).max(1_000_000).default(0),
   activo: z.boolean().default(true),
   /**
@@ -537,8 +537,9 @@ async function aplicarTurnoCierre(
      `update turnos_caja
       set cierre = $3, estado = 'cerrado', ventas_count = $4, total_esperado = $5,
           desglose = $6, dinero_real = $7, diferencia = $8,
-          efectivo_esperado = $9, observacion_diferencia = $10, updated_at = now()
-      where empresa_id = $1 and id = $2 and dispositivo_id = $11 and estado = 'abierto'`,
+           efectivo_esperado = $9, observacion_diferencia = $10, updated_at = now(),
+           cerrado_por = coalesce($12, cerrado_por)
+       where empresa_id = $1 and id = $2 and dispositivo_id = $11 and estado = 'abierto'`,
      [
        empresaId,
        data.turnoId,
@@ -549,9 +550,10 @@ async function aplicarTurnoCierre(
        data.dineroReal,
        data.diferencia,
        data.efectivoEsperado,
-       data.observacion ?? null,
-       deviceId,
-     ]
+        data.observacion ?? null,
+        deviceId,
+        data.cerradoPor ?? null,
+      ]
   );
   return { turnoId: data.turnoId, estado: 'cerrado' };
 }
@@ -569,22 +571,21 @@ async function aplicarProductoUpsert(
   const conCosto = data.costoUnitario !== undefined;
   const resultado = await client.query<{ id: string; version: number }>(
     `insert into productos
-       (id, empresa_id, categoria_id, nombre, precio, emoji, color, imagen, orden,
-        activo, stock_actual, stock_minimo, costo_unitario, version, deleted_at)
-     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
-     on conflict (empresa_id, id) do update set
-       categoria_id = excluded.categoria_id,
-       nombre = excluded.nombre,
-       precio = excluded.precio,
-       emoji = excluded.emoji,
-       color = excluded.color,
-       imagen = excluded.imagen,
-       orden = excluded.orden,
-       activo = excluded.activo,
-       stock_actual = case when $16 then excluded.stock_actual
-                           else productos.stock_actual end,
-       stock_minimo = excluded.stock_minimo,
-       costo_unitario = case when $17 then excluded.costo_unitario
+       (id, empresa_id, categoria_id, nombre, precio, emoji, color, orden,
+         activo, stock_actual, stock_minimo, costo_unitario, version, deleted_at)
+      values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+      on conflict (empresa_id, id) do update set
+        categoria_id = excluded.categoria_id,
+        nombre = excluded.nombre,
+        precio = excluded.precio,
+        emoji = excluded.emoji,
+        color = excluded.color,
+        orden = excluded.orden,
+        activo = excluded.activo,
+        stock_actual = case when $15 then excluded.stock_actual
+                            else productos.stock_actual end,
+        stock_minimo = excluded.stock_minimo,
+        costo_unitario = case when $16 then excluded.costo_unitario
                              else productos.costo_unitario end,
        version = excluded.version,
        deleted_at = excluded.deleted_at,
@@ -598,17 +599,16 @@ async function aplicarProductoUpsert(
       data.nombre,
       data.precio,
       data.emoji,
-      data.color,
-      data.imagen ?? null,
-      data.orden,
-      data.activo,
-      data.stock ?? 0,
-      data.stockMinimo,
-      data.costoUnitario ?? null,
-      data.version,
-      data.deletedAt ?? null,
-      conStock,
-      conCosto,
+       data.color,
+       data.orden,
+       data.activo,
+       data.stock ?? 0,
+       data.stockMinimo,
+       data.costoUnitario ?? null,
+       data.version,
+       data.deletedAt ?? null,
+       conStock,
+       conCosto,
     ]
   );
   if (!resultado.rowCount) {

@@ -43,6 +43,7 @@ packages/shared/dist/
 # secretos temporales locales
 temp_jwt.txt
 temp_keys.txt
+promptbd
 
 # typescript
 *.tsbuildinfo

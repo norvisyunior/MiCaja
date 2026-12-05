@@ -109,8 +109,9 @@ export default function TurnoScreen() {
           totalVendido: cierre.totalVendido,
           efectivoEsperado: cierre.efectivoEsperado,
           desglose: cierre.desglose,
-        }
-      );
+         },
+         usuario.id
+       );
       setArqueando(false);
       if (res) setResultado(res);
       pedirSyncAhora();

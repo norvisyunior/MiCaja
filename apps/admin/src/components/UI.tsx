@@ -1,6 +1,7 @@
 import {
   useEffect,
   useId,
+  useRef,
   useState,
   type ButtonHTMLAttributes,
   type ReactNode,
@@ -151,6 +152,25 @@ export function Campo({
   );
 }
 
+let bloqueosScroll = 0;
+let overflowPrevio = '';
+
+function bloquearScroll() {
+  if (bloqueosScroll === 0) {
+    overflowPrevio = document.body.style.overflow;
+  }
+  bloqueosScroll += 1;
+  document.body.style.overflow = 'hidden';
+}
+
+function liberarScroll() {
+  bloqueosScroll = Math.max(0, bloqueosScroll - 1);
+  if (bloqueosScroll === 0) {
+    document.body.style.overflow = overflowPrevio;
+    overflowPrevio = '';
+  }
+}
+
 export function Modal({
   abierto,
   titulo,
@@ -169,22 +189,26 @@ export function Modal({
   ancho?: 'normal' | 'ancho';
 }) {
   const tituloId = useId();
+  const onCerrarRef = useRef(onCerrar);
+
+  useEffect(() => {
+    onCerrarRef.current = onCerrar;
+  }, [onCerrar]);
 
   useEffect(() => {
     if (!abierto) return;
-    const overflowAnterior = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
+    bloquearScroll();
 
     function alPresionar(evento: KeyboardEvent) {
-      if (evento.key === 'Escape') onCerrar();
+      if (evento.key === 'Escape') onCerrarRef.current();
     }
 
     window.addEventListener('keydown', alPresionar);
     return () => {
-      document.body.style.overflow = overflowAnterior;
+      liberarScroll();
       window.removeEventListener('keydown', alPresionar);
     };
-  }, [abierto, onCerrar]);
+  }, [abierto]);
 
   if (!abierto) return null;
 

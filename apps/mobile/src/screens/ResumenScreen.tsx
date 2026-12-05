@@ -132,7 +132,7 @@ export default function ResumenScreen() {
   if (cargando || !resumen) {
     return (
       <Pantalla>
-        <Encabezado titulo="Reportes" />
+        <Encabezado titulo="Reportes" onAtras={() => navigation.goBack()} />
         <Superficie>
           <EstadoCarga />
         </Superficie>
@@ -166,7 +166,7 @@ export default function ResumenScreen() {
 
   return (
     <Pantalla>
-      <Encabezado titulo="Reportes" />
+      <Encabezado titulo="Reportes" onAtras={() => navigation.goBack()} />
       <Superficie>
 
         <ScrollView
@@ -280,24 +280,13 @@ export default function ResumenScreen() {
             />
           ) : null}
 
-          <View style={styles.acciones}>
-            <Boton
-              titulo="Ver historial"
-              icono="receipt-long"
-              variante="secundario"
-              tamanio="md"
-              onPress={() => navigation.navigate('Historial')}
-              estilo={{ flex: 1 }}
-            />
-            <Boton
-              titulo="Cerrar caja"
-              icono="lock-outline"
-              variante="primario"
-              tamanio="md"
-              onPress={() => navigation.navigate('Cierre')}
-              estilo={{ flex: 1 }}
-            />
-          </View>
+          <Boton
+            titulo="Historial de cierres"
+            icono="receipt-long"
+            variante="secundario"
+            tamanio="md"
+            onPress={() => navigation.navigate('HistorialCierres')}
+          />
         </ScrollView>
       </Superficie>
     </Pantalla>
@@ -370,5 +359,4 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     paddingVertical: spacing.md,
   },
-  acciones: { flexDirection: 'row', gap: spacing.sm },
 });

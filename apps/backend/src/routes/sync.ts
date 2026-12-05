@@ -261,6 +261,7 @@ interface FilaTurnoPull {
   fondo_inicial: string;
   efectivo_esperado: string;
   observacion_diferencia: string | null;
+  cerrado_por: string | null;
   ventas_count: number;
   total_esperado: string;
   desglose: Record<string, number>;
@@ -378,7 +379,7 @@ async function responderPull(req: Request, res: Response, soloLectura: boolean) 
       // Las consultas van en serie: `pg` no permite varias consultas
       // simultáneas sobre el mismo cliente de una transacción.
       const productos = await client.query(
-        `select id, categoria_id, nombre, precio, costo_unitario, emoji, color, imagen, orden,
+        `select id, categoria_id, nombre, precio, costo_unitario, emoji, color, orden,
                 activo, stock_actual, stock_minimo, version, updated_at, deleted_at,
                 ${EXPRESION_UPDATED_EXACTO} as updated_at_exact
          from productos
@@ -505,7 +506,7 @@ async function responderPull(req: Request, res: Response, soloLectura: boolean) 
 
       const turnos = await client.query<FilaTurnoPull>(
         `select id, dispositivo_id, usuario_id, apertura, cierre, estado,
-                fondo_inicial, efectivo_esperado, observacion_diferencia,
+                fondo_inicial, efectivo_esperado, observacion_diferencia, cerrado_por,
                 ventas_count, total_esperado, desglose, dinero_real, diferencia,
                 updated_at, ${EXPRESION_UPDATED_EXACTO} as updated_at_exact
          from turnos_caja
@@ -622,7 +623,6 @@ async function responderPull(req: Request, res: Response, soloLectura: boolean) 
             costoUnitario: fila.costo_unitario === null ? null : Number(fila.costo_unitario),
             emoji: fila.emoji,
             color: fila.color,
-            imagen: fila.imagen,
             orden: fila.orden,
             activo: fila.activo,
             stock: Number(fila.stock_actual),
@@ -737,6 +737,7 @@ async function responderPull(req: Request, res: Response, soloLectura: boolean) 
             fondoInicial: Number(fila.fondo_inicial),
             efectivoEsperado: Number(fila.efectivo_esperado),
             observacionDiferencia: fila.observacion_diferencia,
+            cerradoPor: fila.cerrado_por,
             ventasCount: fila.ventas_count,
             totalEsperado: Number(fila.total_esperado),
             desglose: fila.desglose ?? {},

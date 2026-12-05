@@ -22,6 +22,7 @@ import {
 import {
   recuperarAccesoPorUsuario,
   verificarAccesoPorUsuario,
+  type ResultadoAccesoUsuario,
   type ResultadoRecuperacion,
 } from '../db/repos/acceso';
 import { obtenerSettings } from '../db/repos/settings';
@@ -54,10 +55,52 @@ import {
 } from '../utils/recuperacion';
 
 type Modo = 'login' | 'recuperacion';
+type FaseLogin = 'conectando' | 'sincronizando';
 
 interface DetalleLimite {
   dispositivos?: InfoDispositivo[];
   maxDispositivos?: number;
+}
+
+function mensajeErrorLocal(
+  resultado: Exclude<ResultadoAccesoUsuario, { ok: true }>
+): string {
+  switch (resultado.motivo) {
+    case 'bloqueado': {
+      const minutos = Math.max(
+        1,
+        Math.ceil((Date.parse(resultado.bloqueadoHasta) - Date.now()) / 60000)
+      );
+      return `Demasiados intentos. Espera ${minutos} minuto(s) e intenta de nuevo.`;
+    }
+    case 'inactivo':
+      return 'Este usuario está desactivado. Habla con el administrador.';
+    case 'pin':
+      return resultado.intentosRestantes > 0
+        ? `Usuario o contraseña incorrectos. Te quedan ${resultado.intentosRestantes} intento(s).`
+        : 'Usuario o contraseña incorrectos.';
+    default:
+      return 'Usuario o contraseña incorrectos.';
+  }
+}
+
+function mensajeConexion(fase: number, etapa: FaseLogin): string {
+  if (etapa === 'sincronizando') {
+    return fase >= 1
+      ? 'Descargando los datos del negocio. Esto puede tardar un momento…'
+      : 'Preparando tu cuenta en este dispositivo…';
+  }
+
+  switch (fase) {
+    case 0:
+      return 'Conectando con el servidor…';
+    case 1:
+      return 'El servidor todavía está cargando. Esto puede tardar unos segundos…';
+    case 2:
+      return 'Seguimos conectando. No cierres esta pantalla…';
+    default:
+      return 'El servidor está tardando más de lo normal. Espera un momento más…';
+  }
 }
 
 function mensajeErrorRecuperacion(
@@ -161,6 +204,8 @@ export default function LoginScreen({ onActivar }: { onActivar?: () => void }) {
   const [mensajeError, setMensajeError] = useState<string | null>(null);
   const [activacionRequerida, setActivacionRequerida] = useState(false);
   const [verificando, setVerificando] = useState(false);
+  const [faseConexion, setFaseConexion] = useState(0);
+  const [faseLogin, setFaseLogin] = useState<FaseLogin>('conectando');
   const [reemplazo, setReemplazo] = useState<{
     dispositivos: InfoDispositivo[];
     maxDispositivos: number;
@@ -172,6 +217,7 @@ export default function LoginScreen({ onActivar }: { onActivar?: () => void }) {
 
   const pinRef = useRef<TextInput | null>(null);
   const entrada = useRef(new Animated.Value(0)).current;
+  const pulsoConexion = useRef(new Animated.Value(0.35)).current;
 
   useEffect(() => {
     obtenerSettings(db)
@@ -191,6 +237,50 @@ export default function LoginScreen({ onActivar }: { onActivar?: () => void }) {
       useNativeDriver: true,
     }).start();
   }, [cargando, entrada]);
+
+  useEffect(() => {
+    if (!verificando) {
+      setFaseConexion(0);
+      setFaseLogin('conectando');
+      return;
+    }
+
+    setFaseConexion(0);
+    const temporizadores = [
+      setTimeout(() => setFaseConexion(1), 4000),
+      setTimeout(() => setFaseConexion(2), 12000),
+      setTimeout(() => setFaseConexion(3), 25000),
+    ];
+
+    return () => temporizadores.forEach(clearTimeout);
+  }, [verificando]);
+
+  useEffect(() => {
+    if (!verificando) {
+      pulsoConexion.stopAnimation();
+      pulsoConexion.setValue(0.35);
+      return;
+    }
+
+    pulsoConexion.setValue(0.35);
+    const animacion = Animated.loop(
+      Animated.sequence([
+        Animated.timing(pulsoConexion, {
+          toValue: 1,
+          duration: 700,
+          useNativeDriver: true,
+        }),
+        Animated.timing(pulsoConexion, {
+          toValue: 0.35,
+          duration: 700,
+          useNativeDriver: true,
+        }),
+      ])
+    );
+    animacion.start();
+
+    return () => animacion.stop();
+  }, [verificando, pulsoConexion]);
 
   function limpiarError() {
     if (mensajeError) setMensajeError(null);
@@ -220,6 +310,10 @@ export default function LoginScreen({ onActivar }: { onActivar?: () => void }) {
     fingerprint: string,
     reiniciar = false
   ): Promise<void> {
+    setMensajeError(null);
+    setActivacionRequerida(false);
+    setReemplazo(null);
+    setFaseLogin('sincronizando');
     setVerificando(true);
     try {
       const usuarioLocal = await guardarLoginGlobal(db, respuesta, pinFinal, fingerprint, {
@@ -284,7 +378,10 @@ export default function LoginScreen({ onActivar }: { onActivar?: () => void }) {
     }
   }
 
-  function manejarErrorServidor(error: ErrorApi, pinFinal: string): void {
+  function manejarErrorServidor(
+    error: ErrorApi,
+    resultadoLocal: Exclude<ResultadoAccesoUsuario, { ok: true }> | null
+  ): void {
     if (error.codigo === 'LIMITE_DISPOSITIVOS' && error.detalles) {
       const detalles = error.detalles as DetalleLimite;
       if (Array.isArray(detalles.dispositivos) && detalles.dispositivos.length > 0) {
@@ -297,10 +394,27 @@ export default function LoginScreen({ onActivar }: { onActivar?: () => void }) {
       }
     }
 
+    if (error.codigo === 'TIEMPO_AGOTADO' || error.codigo === 'SIN_CONEXION') {
+      if (resultadoLocal && resultadoLocal.motivo !== 'credenciales') {
+        setMensajeError(mensajeErrorLocal(resultadoLocal));
+        setActivacionRequerida(false);
+        if (resultadoLocal.motivo === 'pin') setPin('');
+        return;
+      }
+
+      setMensajeError(
+        error.codigo === 'TIEMPO_AGOTADO'
+          ? 'El servidor tardó demasiado en responder. Puede seguir cargando; intenta de nuevo.'
+          : 'No se pudo conectar con el servidor. Revisa tu conexión e intenta de nuevo.'
+      );
+      setActivacionRequerida(false);
+      return;
+    }
+
     const aviso = mensajeErrorLoginGlobal(error);
     setMensajeError(aviso.mensaje);
     setActivacionRequerida(aviso.requiereActivacion);
-    setPin('');
+    if (error.codigo === 'CREDENCIALES_INVALIDAS') setPin('');
   }
 
   async function entrar(
@@ -322,11 +436,13 @@ export default function LoginScreen({ onActivar }: { onActivar?: () => void }) {
     setMensajeError(null);
     setActivacionRequerida(false);
     setReemplazo(null);
+    setFaseLogin('conectando');
     setVerificando(true);
 
     const esReintento = Boolean(
       opciones.reemplazarA || opciones.cambiarEmpresa || opciones.pinFinal
     );
+    let resultadoLocal: Exclude<ResultadoAccesoUsuario, { ok: true }> | null = null;
 
     if (!esReintento) {
       try {
@@ -339,35 +455,8 @@ export default function LoginScreen({ onActivar }: { onActivar?: () => void }) {
           return;
         }
 
-        // Un bloqueo local no se salta con la nube: evita convertir el login
-        // global en un oráculo para probar PINs.
-        if (resultado.motivo === 'bloqueado') {
-          const minutos = Math.max(
-            1,
-            Math.ceil((Date.parse(resultado.bloqueadoHasta) - Date.now()) / 60000)
-          );
-          setMensajeError(
-            `Demasiados intentos. Espera ${minutos} minuto(s) e intenta de nuevo.`
-          );
-          setPin('');
-          setVerificando(false);
-          return;
-        }
-
-        if (resultado.motivo === 'inactivo') {
-          setMensajeError('Este usuario está desactivado. Habla con el administrador.');
-        } else if (resultado.motivo === 'pin') {
-          setMensajeError(
-            resultado.intentosRestantes > 0
-              ? `Usuario o contraseña incorrectos. Te quedan ${resultado.intentosRestantes} intento(s).`
-              : 'Usuario o contraseña incorrectos.'
-          );
-        } else {
-          setMensajeError('Usuario o contraseña incorrectos.');
-        }
-      } catch {
-        setMensajeError('No se pudo revisar la cuenta local. Intentando con el servidor…');
-      }
+        resultadoLocal = resultado;
+      } catch {}
     }
 
     // La cuenta puede existir en la nube pero no en esta instalación (otro
@@ -388,7 +477,7 @@ export default function LoginScreen({ onActivar }: { onActivar?: () => void }) {
       await completarLogin(respuesta, pinFinal, fingerprint);
     } catch (error) {
       if (error instanceof ErrorApi) {
-        manejarErrorServidor(error, pinFinal);
+        manejarErrorServidor(error, resultadoLocal);
       } else {
         setMensajeError('No se pudo iniciar sesión. Intenta de nuevo.');
         setPin('');
@@ -420,6 +509,7 @@ export default function LoginScreen({ onActivar }: { onActivar?: () => void }) {
     }
 
     setMensajeError(null);
+    setFaseLogin('conectando');
     setVerificando(true);
 
     try {
@@ -765,6 +855,32 @@ export default function LoginScreen({ onActivar }: { onActivar?: () => void }) {
                   estilo={{ marginTop: spacing.sm }}
                 />
 
+                {verificando ? (
+                  <View
+                    accessibilityLiveRegion="polite"
+                    style={[
+                      styles.conexion,
+                      {
+                        backgroundColor: colores.primarioSuave,
+                        borderColor: colores.primario + '22',
+                      },
+                    ]}
+                  >
+                    <Animated.View
+                      style={[
+                        styles.conexionPunto,
+                        {
+                          backgroundColor: colores.primario,
+                          opacity: pulsoConexion,
+                        },
+                      ]}
+                    />
+                    <Text style={[styles.conexionTexto, { color: colores.textoSuave }]}>
+                      {mensajeConexion(faseConexion, faseLogin)}
+                    </Text>
+                  </View>
+                ) : null}
+
                 {activacionRequerida && onActivar ? (
                   <Pressable
                     onPress={() => {
@@ -893,6 +1009,27 @@ const styles = StyleSheet.create({
     fontSize: typography.micro,
     fontFamily: fuentes.regular,
     marginTop: -spacing.xs,
+  },
+  conexion: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: spacing.xs,
+    marginTop: spacing.sm,
+  },
+  conexionPunto: {
+    width: 8,
+    height: 8,
+    borderRadius: radius.full,
+  },
+  conexionTexto: {
+    flex: 1,
+    fontFamily: fuentes.medium,
+    fontSize: typography.cuerpoChico,
+    lineHeight: 18,
   },
   reemplazo: {
     gap: spacing.sm,

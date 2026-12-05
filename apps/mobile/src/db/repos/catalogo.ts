@@ -24,7 +24,6 @@ interface FilaProducto {
   costo_unitario: number | null;
   emoji: string;
   color: string;
-  imagen: string | null;
   orden: number;
   activo: number;
   stock: number;
@@ -42,7 +41,6 @@ const A_PRODUCTO = (f: FilaProducto): Producto => ({
   costo: f.costo_unitario ?? null,
   emoji: f.emoji,
   color: f.color,
-  imagen: f.imagen ?? null,
   orden: f.orden,
   activo: f.activo === 1,
   stock: f.stock,
@@ -84,9 +82,9 @@ export async function crearProducto(
 
     const res = await db.runAsync(
        `INSERT INTO productos
-          (uuid, empresa_id, categoria_id, nombre, precio, costo_unitario, emoji, color, imagen,
-           orden, activo, stock, stock_minimo, updated_at, deleted_at, version)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, 1)`,
+           (uuid, empresa_id, categoria_id, nombre, precio, costo_unitario, emoji, color,
+            orden, activo, stock, stock_minimo, updated_at, deleted_at, version)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, 1)`,
        uuid,
        contexto.empresaId,
        p.categoriaId,
@@ -95,7 +93,6 @@ export async function crearProducto(
        p.costo,
        p.emoji,
       p.color,
-      p.imagen,
       p.orden,
       p.activo ? 1 : 0,
       p.stock,
@@ -141,20 +138,19 @@ export async function actualizarProducto(
     const ahora = ahoraIso();
 
     await db.runAsync(
-      `UPDATE productos SET
+        `UPDATE productos SET
           uuid = ?, categoria_id = ?, nombre = ?, precio = ?, costo_unitario = ?, emoji = ?, color = ?,
-         imagen = ?, orden = ?, activo = ?, stock = ?, stock_minimo = ?,
+         orden = ?, activo = ?, stock = ?, stock_minimo = ?,
          version = ?, updated_at = ?
-       WHERE id = ?`,
+        WHERE id = ?`,
       uuid,
        p.categoriaId,
        p.nombre,
        p.precio,
        p.costo,
        p.emoji,
-       p.color,
-       p.imagen,
-       p.orden,
+        p.color,
+        p.orden,
        p.activo ? 1 : 0,
        p.stock,
        p.stockMinimo,

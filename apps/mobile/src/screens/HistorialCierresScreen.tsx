@@ -4,6 +4,7 @@ import { useSQLiteContext } from 'expo-sqlite';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import type { NavigationProp } from '@react-navigation/native';
 import { listarTurnos } from '../db/repos/turnos';
+import { listarUsuarios } from '../db/repos/catalogo';
 import { obtenerSettings } from '../db/repos/settings';
 import type { TurnoCaja } from '../types';
 import { useSesion } from '../store/sesion';
@@ -45,15 +46,27 @@ export default function HistorialCierresScreen() {
   const navigation = useNavigation<NavigationProp<ParamListRaiz & ParamListTabs>>();
   const usuario = useSesion((s) => s.usuario);
   const [cierres, setCierres] = useState<TurnoCaja[]>([]);
+  const [nombresUsuarios, setNombresUsuarios] = useState<Record<number, string>>({});
   const [simbolo, setSimbolo] = useState('$');
   const [detalle, setDetalle] = useState<TurnoCaja | null>(null);
 
   const cargar = useCallback(async () => {
-    const [lista, conf] = await Promise.all([
-      listarTurnos(db, 100),
+    const [lista, conf, usuarios] = await Promise.all([
+      listarTurnos(db, 500),
       obtenerSettings(db),
+      listarUsuarios(db),
     ]);
-    setCierres(lista.filter((t) => t.estado === 'cerrado'));
+    const limite = Date.now() - 30 * 86_400_000;
+    setCierres(
+      lista.filter((t) => {
+        if (t.estado !== 'cerrado') return false;
+        const fecha = new Date(t.cierre ?? t.apertura).getTime();
+        return Number.isFinite(fecha) && fecha >= limite;
+      })
+    );
+    setNombresUsuarios(
+      Object.fromEntries(usuarios.map((u) => [u.id, u.nombre]))
+    );
     setSimbolo(conf.simboloMoneda ?? '$');
   }, [db]);
 
@@ -63,6 +76,10 @@ export default function HistorialCierresScreen() {
     }, [cargar])
   );
 
+  function nombreUsuario(id: number | null): string {
+    return id == null ? '—' : (nombresUsuarios[id] ?? '—');
+  }
+
   if (usuario?.rol !== 'admin') {
     return (
       <Pantalla>
@@ -70,7 +87,7 @@ export default function HistorialCierresScreen() {
         <Superficie>
           <Tarjeta>
             <Text style={[styles.sinDatos, { color: colores.textoSuave }]}>
-              Esta información solo está disponible para el dueño del negocio.
+              Esta información solo está disponible para los administradores.
             </Text>
           </Tarjeta>
         </Superficie>
@@ -82,7 +99,6 @@ export default function HistorialCierresScreen() {
     <Pantalla>
       <Encabezado
         titulo="Historial de cierres"
-        subtitulo="Solo el dueño del negocio"
         onAtras={() => navigation.goBack()}
       />
       <Superficie>
@@ -102,6 +118,12 @@ export default function HistorialCierresScreen() {
                 <Text style={[styles.fecha, { color: colores.texto }]}>
                   {formatoFechaHora(item.cierre ?? item.apertura)}
                 </Text>
+                <Fila etiqueta="Efectivo inicial" valor={formatearDinero(item.fondoInicial, simbolo)} />
+                <Fila etiqueta="Abierto por" valor={nombreUsuario(item.usuarioId)} />
+                <Fila
+                  etiqueta="Cerrado por"
+                  valor={nombreUsuario(item.cerradoPorUsuarioId ?? item.usuarioId)}
+                />
                 <Fila etiqueta="Total vendido" valor={formatearDinero(item.totalEsperado, simbolo)} />
                 <Fila etiqueta="Efectivo contado" valor={formatearDinero(item.dineroReal ?? 0, simbolo)} />
                 <Fila
@@ -119,6 +141,12 @@ export default function HistorialCierresScreen() {
         {detalle ? (
           <>
             <Fila etiqueta="Fecha" valor={formatoFechaHora(detalle.cierre ?? detalle.apertura)} />
+            <Fila etiqueta="Efectivo inicial" valor={formatearDinero(detalle.fondoInicial, simbolo)} />
+            <Fila etiqueta="Abierto por" valor={nombreUsuario(detalle.usuarioId)} />
+            <Fila
+              etiqueta="Cerrado por"
+              valor={nombreUsuario(detalle.cerradoPorUsuarioId ?? detalle.usuarioId)}
+            />
             <Fila etiqueta="Ventas" valor={`${detalle.ventasCount} · ${formatearDinero(detalle.totalEsperado, simbolo)}`} />
             <Fila etiqueta="Efectivo esperado" valor={formatearDinero(detalle.efectivoEsperado, simbolo)} />
             <Fila etiqueta="Efectivo contado" valor={formatearDinero(detalle.dineroReal ?? 0, simbolo)} />

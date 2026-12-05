@@ -7,7 +7,7 @@ export interface ResumenDia {
   ticketPromedio: number;
   efectivo: number;
   digital: number;
-  topProducto: { nombre: string; emoji: string; imagen: string | null; cantidad: number; total: number } | null;
+  topProducto: { nombre: string; emoji: string; cantidad: number; total: number } | null;
 }
 
 export interface VentaPorDia {
@@ -25,7 +25,6 @@ export interface VentaPorForma {
 export interface TopProducto {
   nombre: string;
   emoji: string;
-  imagen: string | null;
   cantidad: number;
   total: number;
 }
@@ -60,17 +59,16 @@ export async function resumenDia(
   const top = await db.getFirstAsync<{
     nombre: string;
     emoji: string;
-    imagen: string | null;
     cantidad: number;
     total: number;
   }>(
-    `SELECT vi.nombre, COALESCE(p.emoji, '🛍️') AS emoji, p.imagen,
+    `SELECT vi.nombre, COALESCE(p.emoji, '🛍️') AS emoji,
             SUM(vi.cantidad) AS cantidad, SUM(vi.subtotal) AS total
      FROM venta_items vi
      JOIN ventas v ON v.id = vi.venta_id
      LEFT JOIN productos p ON p.id = vi.producto_id
       WHERE v.empresa_id = ? AND v.anulada = 0 AND v.fecha_iso >= ? AND v.fecha_iso < ?
-      GROUP BY vi.nombre, p.emoji, p.imagen
+      GROUP BY vi.nombre, p.emoji
       ORDER BY cantidad DESC
       LIMIT 1`,
      contexto.empresaId,
@@ -85,7 +83,7 @@ export async function resumenDia(
     efectivo: resumen?.efectivo ?? 0,
     digital: resumen?.digital ?? 0,
     topProducto: top
-      ? { nombre: top.nombre, emoji: top.emoji, imagen: top.imagen, cantidad: top.cantidad, total: top.total }
+      ? { nombre: top.nombre, emoji: top.emoji, cantidad: top.cantidad, total: top.total }
       : null,
   };
 }
@@ -136,13 +134,13 @@ export async function topProductos(
 ): Promise<TopProducto[]> {
   const contexto = await obtenerContextoLocal(db);
   return db.getAllAsync<TopProducto>(
-    `SELECT vi.nombre, COALESCE(p.emoji, '🛍️') AS emoji, p.imagen,
+    `SELECT vi.nombre, COALESCE(p.emoji, '🛍️') AS emoji,
             SUM(vi.cantidad) AS cantidad, SUM(vi.subtotal) AS total
      FROM venta_items vi
      JOIN ventas v ON v.id = vi.venta_id
      LEFT JOIN productos p ON p.id = vi.producto_id
       WHERE v.empresa_id = ? AND v.anulada = 0 AND v.fecha_iso >= ? AND v.fecha_iso < ?
-      GROUP BY vi.nombre, p.emoji, p.imagen
+      GROUP BY vi.nombre, p.emoji
       ORDER BY cantidad DESC
       LIMIT ?`,
      contexto.empresaId,

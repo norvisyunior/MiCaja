@@ -11,6 +11,7 @@ import {
   CLAVE_DISPOSITIVO_SERVIDOR,
   CLAVE_ESTADO_LICENCIA_SERVIDOR,
   CLAVE_EMPRESA_SERVIDOR,
+  CLAVE_FINGERPRINT_DISPOSITIVO,
   CLAVE_LICENCIA_TOKEN,
   CLAVE_LICENCIA_VERIFICADA,
   CLAVE_NOMBRE_DISPOSITIVO,
@@ -21,6 +22,7 @@ import {
 } from '../api/config';
 import { ahoraIso, obtenerContextoLocal } from '../db/contexto';
 import { guardarSetting } from '../db/repos/settings';
+import { obtenerFingerprintDispositivo } from './fingerprint';
 import {
   evaluarTokenLicencia,
   guardarLicenciaLocal,
@@ -284,12 +286,15 @@ export async function activarConCodigo(
   nombre?: string,
   opciones: { reemplazarA?: string } = {}
 ): Promise<RespuestaActivacion> {
-  const contexto = await obtenerContextoLocal(db);
+  // La misma huella que usa el login: si este dispositivo ya entró a la nube,
+  // la activación debe reutilizar su fila en vez de crear un dispositivo
+  // duplicado con el id local.
+  const fingerprint = await obtenerFingerprintDispositivo(db);
   const nombreFinal = nombre?.trim() || (await nombreDispositivoPorDefecto(db));
 
   const respuesta = await activarDispositivo(db, {
     codigo: codigo.trim().toUpperCase(),
-    fingerprint: contexto.deviceId,
+    fingerprint,
     nombre: nombreFinal.slice(0, 80),
     plataforma: plataformaActual(),
     appVersion: APP_VERSION,
@@ -324,6 +329,9 @@ export async function activarConCodigo(
   }
 
   await guardarActivacion(db, respuesta);
+  // Se guarda para que un login posterior reutilice exactamente la misma
+  // huella y no registre un segundo dispositivo para esta instalación.
+  await guardarSetting(db, CLAVE_FINGERPRINT_DISPOSITIVO, fingerprint);
   await guardarSetting(db, CLAVE_ROL_ACTIVACION, rol);
   await guardarSetting(db, CLAVE_VIA_ACTIVACION, esInvitacion ? 'invitacion' : 'codigo');
   return respuesta;

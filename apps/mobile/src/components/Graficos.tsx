@@ -1,4 +1,4 @@
-import { Animated, Image, StyleSheet, Text, View } from 'react-native';
+import { Animated, StyleSheet, Text, View } from 'react-native';
 import { useEffect, useRef } from 'react';
 import { useTema } from '../store/tema';
 import { fuentes, radius, spacing, typography } from '../theme';
@@ -89,7 +89,7 @@ const COLORES_RANK = ['#F59E0B', '#94A3B8', '#B45309'];
 export function FilasProgreso({
   items,
 }: {
-  items: { emoji: string; imagen?: string | null; nombre: string; valor: number; detalle: string }[];
+  items: { emoji: string; nombre: string; valor: number; detalle: string }[];
 }) {
   const { colores } = useTema();
   const maxValor = Math.max(...items.map((i) => i.valor), 1);
@@ -119,11 +119,7 @@ export function FilasProgreso({
                   {i + 1}
                 </Text>
               </View>
-              {it.imagen ? (
-                <Image source={{ uri: it.imagen }} style={styles.rankImagen} />
-              ) : (
-                <Text style={{ fontSize: 18, width: 30, textAlign: 'center' }}>{it.emoji}</Text>
-              )}
+              <Text style={{ fontSize: 18, width: 30, textAlign: 'center' }}>{it.emoji}</Text>
               <Text
                 style={{ flex: 1, fontSize: typography.cuerpoChico, fontFamily: fuentes.semibold, color: colores.texto }}
                 numberOfLines={1}
@@ -236,10 +232,5 @@ const styles = StyleSheet.create({
     borderRadius: radius.full,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  rankImagen: {
-    width: 30,
-    height: 30,
-    borderRadius: radius.sm,
   },
 });

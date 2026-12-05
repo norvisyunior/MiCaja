@@ -8,6 +8,7 @@ interface FilaTurno {
   id: number;
   uuid: string | null;
   usuario_id: number;
+  cerrado_por_usuario_id: number | null;
   apertura: string;
   cierre: string | null;
   fondo_inicial: number;
@@ -25,6 +26,7 @@ const A_TURNO = (f: FilaTurno): TurnoCaja => ({
   id: f.id,
   uuid: f.uuid ?? undefined,
   usuarioId: f.usuario_id,
+  cerradoPorUsuarioId: f.cerrado_por_usuario_id ?? null,
   apertura: f.apertura,
   cierre: f.cierre,
   fondoInicial: f.fondo_inicial ?? 0,
@@ -128,6 +130,7 @@ export async function cerrarTurno(
   dineroReal: number,
   cierre: string,
   datos: DatosCierre,
+  cerradoPorUsuarioId: number,
   observacion: string | null = null
 ): Promise<TurnoCaja | null> {
   let resultado: TurnoCaja | null = null;
@@ -149,8 +152,9 @@ export async function cerrarTurno(
       `UPDATE turnos_caja
        SET cierre = ?, ventas_count = ?, total_esperado = ?, desglose_json = ?,
            dinero_real = ?, diferencia = ?, efectivo_esperado = ?,
-           observacion_diferencia = ?, estado = 'cerrado', updated_at = ?
-        WHERE empresa_id = ? AND id = ? AND estado = 'abierto'`,
+            observacion_diferencia = ?, cerrado_por_usuario_id = ?,
+            estado = 'cerrado', updated_at = ?
+         WHERE empresa_id = ? AND id = ? AND estado = 'abierto'`,
       cierre,
       datos.cantidadVentas,
       datos.totalVendido,
@@ -159,6 +163,7 @@ export async function cerrarTurno(
       diferencia,
       datos.efectivoEsperado,
       observacion,
+      cerradoPorUsuarioId,
       ahoraIso(),
       contexto.empresaId,
       turnoId
@@ -176,6 +181,7 @@ export async function cerrarTurno(
       diferencia,
       efectivo_esperado: datos.efectivoEsperado,
       observacion_diferencia: observacion,
+      cerrado_por_usuario_id: cerradoPorUsuarioId,
       estado: 'cerrado',
     });
   });
