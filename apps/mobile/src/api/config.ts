@@ -17,6 +17,8 @@ export const CLAVE_CODIGO_PENDIENTE = 'codigo_activacion_pendiente';
 export const CLAVE_FINGERPRINT_DISPOSITIVO = 'fingerprint_dispositivo';
 
 export function urlServidorPorDefecto(): string {
+  const url = process.env.EXPO_PUBLIC_API_URL;
+  if (url && url.trim()) return url.trim().replace(/\/?$/, '');
   return Platform.OS === 'android' ? 'http://10.0.2.2:4000' : 'http://localhost:4000';
 }
 

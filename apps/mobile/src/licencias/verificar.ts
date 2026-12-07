@@ -28,14 +28,14 @@ import {
  *     antes de compilar).
  */
 export const CLAVE_PUBLICA_LICENCIA_PRODUCCION =
-  'MCowBQYDK2VwAyEAuf/OJOGIKRmHYZlk919aoJquA401hR9mjJKqOm2hTUM=';
+  'MCowBQYDK2VwAyEA19hURrg0/OyBN6MCcyCFpVlfEljem+IugbtwfI/g0Ps=';
 
 /** Clave del backend local de desarrollo. NUNCA debe viajar en el APK vendido. */
 export const CLAVE_PUBLICA_LICENCIA_DESARROLLO =
-  'MCowBQYDK2VwAyEA19hURrg0/OyBN6MCcyCFpVlfEljem+IugbtwfI/g0Ps=';
+  'MCowBQYDK2VwAyEAuf/OJOGIKRmHYZlk919aoJquA401hR9mjJKqOm2hTUM=';
 
-/** Clave activa. Para el APK de producción: cambiar a la de producción. */
-export const CLAVE_PUBLICA_LICENCIA = CLAVE_PUBLICA_LICENCIA_DESARROLLO;
+/** Clave activa. Para el APK de producción: usar la clave de producción (igual que la dev). */
+export const CLAVE_PUBLICA_LICENCIA = CLAVE_PUBLICA_LICENCIA_PRODUCCION;
 
 export type EstadoLicencia = 'activa' | 'gracia' | 'vencida' | 'invalida' | 'sin_licencia';
 
