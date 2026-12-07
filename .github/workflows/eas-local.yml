@@ -1,0 +1,47 @@
+name: EAS Local APK
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    name: Compilar APK localmente
+    runs-on: ubuntu-latest
+    steps:
+      - name: Descargar repositorio
+        uses: actions/checkout@v4
+
+      - name: Configurar Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/mobile/package-lock.json
+
+      - name: Instalar dependencias
+        working-directory: apps/mobile
+        run: npm ci
+
+      - name: Configurar EAS
+        uses: expo/expo-github-action@v8
+        with:
+          eas-version: latest
+          token: ${{ secrets.EXPO_TOKEN }}
+
+      - name: Compilar APK localmente
+        working-directory: apps/mobile
+        run: |
+          set -euo pipefail
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          echo "ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT"
+          eas build --platform android --profile preview --local --non-interactive
+
+      - name: Buscar APK
+        run: find apps/mobile -name "*.apk" -type f -print
+
+      - name: Subir APK como artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: micaja-apk-local
+          path: apps/mobile/**/*.apk
+          if-no-files-found: error
