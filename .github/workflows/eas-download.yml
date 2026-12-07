@@ -1,0 +1,74 @@
+name: EAS Download APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      build_id:
+        description: ID del build de EAS
+        required: true
+        type: string
+
+jobs:
+  download:
+    name: Esperar y descargar APK
+    runs-on: ubuntu-latest
+    steps:
+      - name: Descargar repositorio
+        uses: actions/checkout@v4
+
+      - name: Configurar Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Configurar EAS
+        uses: expo/expo-github-action@v8
+        with:
+          eas-version: latest
+          token: ${{ secrets.EXPO_TOKEN }}
+
+      - name: Esperar a que el build termine
+        working-directory: apps/mobile
+        env:
+          BUILD_ID: ${{ inputs.build_id }}
+        run: |
+          set -euo pipefail
+          for i in $(seq 1 180); do
+            if JSON=$(eas build:view "$BUILD_ID" --json 2>/tmp/eas-view.err); then
+              STATUS=$(echo "$JSON" | jq -r 'if type == "array" then .[0].status else .status end')
+              echo "Intento $i: estado=$STATUS"
+              if [ "$STATUS" = "FINISHED" ]; then
+                echo "$JSON" > /tmp/eas-build.json
+                break
+              fi
+              if [ "$STATUS" = "ERRORED" ] || [ "$STATUS" = "CANCELED" ]; then
+                echo "$JSON"
+                exit 1
+              fi
+            else
+              echo "No se pudo consultar el build; reintentando..."
+              cat /tmp/eas-view.err || true
+            fi
+            sleep 20
+          done
+          STATUS=$(jq -r 'if type == "array" then .[0].status else .status end' /tmp/eas-build.json 2>/dev/null || echo "")
+          if [ "$STATUS" != "FINISHED" ]; then
+            echo "El build no terminó a tiempo. Último estado: $STATUS"
+            exit 1
+          fi
+
+      - name: Descargar el APK
+        working-directory: apps/mobile
+        env:
+          BUILD_ID: ${{ inputs.build_id }}
+        run: |
+          set -euo pipefail
+          eas build:download --build-id "$BUILD_ID" --non-interactive
+          ls -lah
+
+      - name: Subir APK como artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: micaja-apk
+          path: apps/mobile/*.apk
+          if-no-files-found: error
