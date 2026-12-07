@@ -70,7 +70,13 @@ jobs:
         run: |
           set -euo pipefail
           eas build:download --build-id "$BUILD_ID" --non-interactive
-          ls -lah
+          APK=$(find "$HOME/.eas" /tmp/runner/eas-cli-nodejs -type f -name "*.apk" -print -quit 2>/dev/null || true)
+          if [ -z "$APK" ]; then
+            echo "No se encontró el APK descargado"
+            exit 1
+          fi
+          cp "$APK" .
+          ls -lah *.apk
 
       - name: Subir APK como artifact
         uses: actions/upload-artifact@v4
