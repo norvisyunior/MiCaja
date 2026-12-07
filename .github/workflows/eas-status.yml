@@ -1,0 +1,34 @@
+name: EAS Build Status
+
+on:
+  workflow_dispatch:
+    inputs:
+      build_id:
+        description: ID del build de EAS
+        required: true
+        type: string
+
+jobs:
+  status:
+    name: Consultar estado del build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Descargar repositorio
+        uses: actions/checkout@v4
+
+      - name: Configurar Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Configurar EAS
+        uses: expo/expo-github-action@v8
+        with:
+          eas-version: latest
+          token: ${{ secrets.EXPO_TOKEN }}
+
+      - name: Ver estado
+        working-directory: apps/mobile
+        env:
+          BUILD_ID: ${{ inputs.build_id }}
+        run: eas build:view "$BUILD_ID" --json
