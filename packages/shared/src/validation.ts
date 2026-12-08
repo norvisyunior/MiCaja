@@ -97,6 +97,21 @@ export const registroSchema = empresaInputSchema.pick({
 
 export type RegistroInput = z.infer<typeof registroSchema>;
 
+/**
+ * Registro público desde la app: además de los datos del negocio, la
+ * instalación se identifica para quedar vinculada como dispositivo pendiente.
+ * La licencia no se activa en este paso; el administrador lo hace desde el
+ * panel y el dispositivo recibe el token en su próxima sincronización.
+ */
+export const registroPublicoSchema = registroSchema.extend({
+  fingerprint: z.string().min(8).max(200),
+  nombreDispositivo: z.string().trim().min(1).max(80),
+  plataforma: z.enum(PLATAFORMAS),
+  appVersion: z.string().max(50).default(''),
+});
+
+export type RegistroPublicoInput = z.infer<typeof registroPublicoSchema>;
+
 export const licenciaInputSchema = z.object({
   empresaId: uuidSchema,
   planCodigo: z.string().trim().min(1).max(50),

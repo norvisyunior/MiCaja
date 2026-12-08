@@ -150,6 +150,16 @@ activacionRouter.post(
       if (licencia.estado === 'suspendida') {
         throw new ApiError(403, 'LICENCIA_SUSPENDIDA');
       }
+      // Una invitación solo suma dispositivos a un negocio ya habilitado: no
+      // puede activar por sí sola una licencia pendiente (eso lo decide el
+      // administrador desde el panel).
+      if (viaInvitacion && licencia.estado === 'pendiente') {
+        throw new ApiError(
+          403,
+          'LICENCIA_PENDIENTE',
+          'La licencia del negocio todavía no está activada.'
+        );
+      }
       // Un código nuevo puede renovar una licencia vencida: el administrador
       // actualiza `vence_en` antes de generarlo. Seguimos rechazando una fecha
       // ya pasada para no firmar un token que volvería a vencer al instante.

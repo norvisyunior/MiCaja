@@ -135,7 +135,7 @@ empresasRouter.post(
 
       const venceEn = data.venceEn
         ? new Date(data.venceEn)
-        : new Date(Date.now() + 3650 * 86_400_000);
+        : new Date(Date.now() + 30 * 86_400_000);
       const codigoActivacion = generarCodigoActivacion();
       const codigoExpiraEn = new Date(Date.now() + 7 * 86_400_000);
 

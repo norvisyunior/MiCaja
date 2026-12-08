@@ -3,13 +3,13 @@ import {
   AccessibilityInfo,
   Animated,
   Easing,
+  Image,
   Pressable,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
-import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { Gradiente } from '../components/UI';
 import { fuentes, gradientes, radius, spacing, typography } from '../theme';
 
@@ -86,7 +86,12 @@ export default function BienvenidaScreen({
             },
           ]}
         >
-          <MaterialIcons name="shopping-cart" size={76} color="#FFFFFF" style={styles.icono} />
+          <Image
+            source={require('../../assets/logo-micaja.png')}
+            style={styles.logo}
+            accessible
+            accessibilityLabel="Logo de MiCaja"
+          />
           <Text style={styles.nombre}>MiCaja</Text>
           <Text style={styles.lema}>Tu punto de venta{'\n'}siempre contigo</Text>
         </Animated.View>
@@ -168,10 +173,10 @@ const styles = StyleSheet.create({
     paddingBottom: '12%',
   },
   hero: { alignItems: 'center' },
-  icono: {
-    textShadowColor: 'rgba(255, 255, 255, 0.28)',
-    textShadowOffset: { width: 0, height: 0 },
-    textShadowRadius: 16,
+  logo: {
+    width: 200,
+    height: 200,
+    borderRadius: 44,
   },
   nombre: {
     fontSize: typography.hero + 6,

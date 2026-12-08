@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   activacionSchema,
+  registroPublicoSchema,
   registroSchema,
   syncPushSchema,
   usuarioLoginSchema,
@@ -109,6 +110,26 @@ describe('registroSchema', () => {
         planCodigo: '',
       })
     ).toThrow();
+  });
+});
+
+describe('registroPublicoSchema', () => {
+  it('exige la identidad de la instalación', () => {
+    expect(() =>
+      registroPublicoSchema.parse({
+        nombre: 'Bodega',
+        propietario: 'María',
+      })
+    ).toThrow();
+
+    const data = registroPublicoSchema.parse({
+      nombre: 'Bodega',
+      propietario: 'María',
+      fingerprint: 'fingerprint-123',
+      nombreDispositivo: 'Caja mostrador',
+      plataforma: 'android',
+    });
+    expect(data.appVersion).toBe('');
   });
 });
 

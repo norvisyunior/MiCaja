@@ -515,7 +515,8 @@ describe.skipIf(!ejecutar)('flujo E2E de activación y sincronización', () => {
     expect(Number(stockUpsert.rows[0].stock_actual)).toBe(25);
   });
 
-  it('permite crear una cuenta desde el registro público', async () => {
+  it('crea la cuenta pendiente desde el registro público y la activa desde el panel', async () => {
+    const fingerprint = `fingerprint-registro-${sufijo}`;
     const registro = await request(app)
       .post('/api/registro')
       .send({
@@ -523,25 +524,66 @@ describe.skipIf(!ejecutar)('flujo E2E de activación y sincronización', () => {
         propietario: 'Propietario Registro',
         email: `registro-${sufijo}@test.local`,
         planCodigo: 'basico',
+        fingerprint,
+        nombreDispositivo: 'Caja Registro',
+        plataforma: 'android',
+        appVersion: '1.0.0',
       });
 
     expect(registro.status).toBe(201);
     empresaRegistroId = registro.body.empresa.id;
     expect(registro.body.empresa.nombre).toBe(`Empresa Registro ${sufijo}`);
     expect(registro.body.licencia.estado).toBe('pendiente');
-    expect(registro.body.codigoActivacion).toMatch(
-      /^MICAJA-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$/
+    expect(registro.body.estadoLicencia).toBe('pendiente');
+    expect(registro.body.codigoActivacion).toBeUndefined();
+    expect(registro.body.token).toBeTruthy();
+    const diasVigencia = Math.round(
+      (new Date(registro.body.licencia.vence_en).getTime() - Date.now()) / 86_400_000
     );
+    expect(diasVigencia).toBeGreaterThanOrEqual(29);
+    expect(diasVigencia).toBeLessThanOrEqual(30);
 
-    const activar = await request(app).post('/api/activar').send({
-      codigo: registro.body.codigoActivacion,
-      fingerprint: `fingerprint-registro-${sufijo}`,
-      nombre: 'Caja Registro',
+    const deviceToken = registro.body.token as string;
+    const deviceId = registro.body.dispositivo.id as string;
+
+    const pullPendiente = await request(app)
+      .get('/api/sync/pull')
+      .query({ deviceId, limit: 500 })
+      .set('Authorization', `Bearer ${deviceToken}`);
+    expect(pullPendiente.status).toBe(403);
+    expect(pullPendiente.body.error).toBe('LICENCIA_PENDIENTE');
+
+    const invitacion = await request(app)
+      .post('/api/device/invitaciones')
+      .set('Authorization', `Bearer ${deviceToken}`)
+      .send({ rol: 'dependiente', expiraHoras: 1 });
+    expect(invitacion.status).toBe(201);
+
+    const activarConInvitacion = await request(app).post('/api/activar').send({
+      codigo: invitacion.body.codigo,
+      fingerprint: `fingerprint-invitado-${sufijo}`,
+      nombre: 'Caja Invitada',
       plataforma: 'android',
       appVersion: '1.0.0',
     });
-    expect(activar.status).toBe(201);
-    expect(activar.body.empresa.id).toBe(empresaRegistroId);
+    expect(activarConInvitacion.status).toBe(403);
+    expect(activarConInvitacion.body.error).toBe('LICENCIA_PENDIENTE');
+
+    const adminToken = await entrarComoAdmin();
+    const licenciaId = await licenciaDeEmpresa(adminToken, empresaRegistroId);
+    const activacion = await request(app)
+      .post(`/api/admin/licencias/${licenciaId}/activar`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({});
+    expect(activacion.status).toBe(200);
+
+    const pullActivo = await request(app)
+      .get('/api/sync/pull')
+      .query({ deviceId, limit: 500 })
+      .set('Authorization', `Bearer ${deviceToken}`);
+    expect(pullActivo.status).toBe(200);
+    expect(pullActivo.body.licencia.estado).toBe('activa');
+    expect(pullActivo.body.licencia.token).toBeTruthy();
   });
 
   async function entrarComoAdmin(): Promise<string> {

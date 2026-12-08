@@ -50,7 +50,7 @@ Copiar `apps/backend/.env.example` a `apps/backend/.env` y completar:
 | `LICENSE_PRIVATE_KEY` | Clave privada Ed25519 en base64 (PKCS8) |
 | `LICENSE_KEY_ID` | Identificador de clave, ej. `v1` |
 | `CORS_ORIGINS` | Orígenes permitidos, separados por coma |
-| `REGISTRO_VIGENCIA_DIAS` | Días de vigencia para licencias del registro público (por defecto 3650) |
+| `REGISTRO_VIGENCIA_DIAS` | Días de vigencia para licencias del registro público (por defecto 30) |
 | `NODE_ENV` | `development` o `production` |
 
 ## 4. Generar claves de licencia

@@ -13,7 +13,7 @@ const envSchema = z.object({
   LICENSE_KEY_ID: z.string().default('v1'),
   CORS_ORIGINS: z.string().default('http://localhost:5173'),
   // Vigencia (días) de las licencias creadas por el registro público.
-  REGISTRO_VIGENCIA_DIAS: z.coerce.number().int().min(1).max(36500).default(3650),
+  REGISTRO_VIGENCIA_DIAS: z.coerce.number().int().min(1).max(36500).default(30),
   DB_LIMIT_GB: z.coerce.number().int().min(1).max(1000).default(1),
 });
 

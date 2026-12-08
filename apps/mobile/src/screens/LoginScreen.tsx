@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   Animated,
+  Image,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -599,23 +600,12 @@ export default function LoginScreen({ onActivar }: { onActivar?: () => void }) {
               },
             ]}
           >
-            <View style={[styles.logoWrap, { backgroundColor: colores.primarioSuave }]}>
-              <MaterialIcons name="shopping-cart" size={36} color={colores.primario} />
-              <View
-                style={[
-                  styles.logoInsignia,
-                  {
-                    backgroundColor: colores.superficie,
-                    borderColor: colores.borde,
-                  },
-                ]}
-              >
-                <MaterialIcons name="lock" size={14} color={colores.primario} />
-              </View>
-            </View>
-            <Text style={[styles.nombreNegocio, { color: colores.texto }]} numberOfLines={2}>
-              MiCaja
-            </Text>
+            <Image
+              source={require('../../assets/logo-micaja.png')}
+              style={styles.logo}
+              accessible
+              accessibilityLabel="Logo de MiCaja"
+            />
           </Animated.View>
 
           <Animated.View
@@ -941,33 +931,12 @@ const styles = StyleSheet.create({
   },
   hero: {
     alignItems: 'center',
-    marginBottom: spacing.xl,
+    marginBottom: spacing.lg,
   },
-  logoWrap: {
-    width: 84,
-    height: 84,
-    borderRadius: radius.full,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  logoInsignia: {
-    position: 'absolute',
-    right: 0,
-    bottom: 0,
-    width: 30,
-    height: 30,
-    borderRadius: radius.full,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  nombreNegocio: {
-    fontSize: typography.tituloGrande,
-    fontFamily: fuentes.display,
-    marginTop: spacing.lg,
-    textAlign: 'center',
-    letterSpacing: -0.6,
-    paddingHorizontal: spacing.md,
+  logo: {
+    width: 112,
+    height: 112,
+    borderRadius: 26,
   },
   tarjeta: {
     paddingHorizontal: spacing.xs,

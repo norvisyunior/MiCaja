@@ -147,7 +147,10 @@ export function LicenciaDetallePage() {
 
   function abrirActivar() {
     const actual = new Date(licencia.venceEn);
-    if (actual.getTime() > Date.now()) {
+    // Una licencia pendiente nace con una fecha estimada; al activarla se
+    // propone un mes desde hoy. Para licencias activas se conserva su fecha
+    // actual como punto de partida.
+    if (licencia.estado !== 'pendiente' && actual.getTime() > Date.now()) {
       setActivarDuracion(detectarDuracion(actual));
       setActivarFecha(fechaInput(actual));
     } else {

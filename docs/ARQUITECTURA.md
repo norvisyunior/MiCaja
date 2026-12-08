@@ -65,7 +65,7 @@ MiCaja/
 5. La API valida el código, registra el dispositivo y emite una **licencia firmada** vinculada a ese dispositivo.
 6. La app guarda licencia y token de dispositivo en almacenamiento seguro.
 
-El registro público (`POST /api/registro`) automatiza los pasos 1–3 para el autoservicio: crea empresa + licencia con el plan **básico** (los planes superiores solo los asigna el panel), devuelve el código y la app se activa sola. La vigencia de esas licencias se configura con `REGISTRO_VIGENCIA_DIAS`.
+El registro público (`POST /api/registro`) cubre el autoservicio: crea empresa + licencia con el plan **básico** (los planes superiores solo los asigna el panel) y vincula el dispositivo, pero deja la licencia **pendiente** y no entrega código. El administrador la activa desde el panel y el próximo pull entrega la licencia firmada. La vigencia de esas licencias se configura con `REGISTRO_VIGENCIA_DIAS`.
 
 ### 3.2 Operación offline
 

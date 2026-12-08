@@ -41,8 +41,10 @@ export interface RespuestaRegistro {
     vence_en: string;
     grace_dias: number;
   };
-  codigoActivacion: string;
-  codigoExpiraEn: string;
+  /** Sesión del dispositivo vinculado: sin licencia hasta que se active. */
+  token: string;
+  dispositivo: { id: string; nombre: string; plataforma: string };
+  estadoLicencia?: string;
 }
 
 export interface RespuestaActivacion {
@@ -253,6 +255,10 @@ export async function registrarCuenta(
     propietario: string;
     email?: string;
     telefono?: string;
+    fingerprint: string;
+    nombreDispositivo: string;
+    plataforma: string;
+    appVersion: string;
   }
 ): Promise<RespuestaRegistro> {
   return solicitar<RespuestaRegistro>(
