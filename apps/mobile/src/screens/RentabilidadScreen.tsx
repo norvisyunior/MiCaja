@@ -60,13 +60,13 @@ import {
 import { FORMAS_PAGO, NOMBRES_FORMA_PAGO } from '../utils/calculos';
 import type { ParamListRaiz, ParamListTabs } from '../navigation';
 
-type Periodo = 'hoy' | 'semana' | 'mes' | 'mes_anterior' | 'personalizado';
+type Periodo = 'hoy' | 'semana' | 'mes' | 'total' | 'personalizado';
 
 const PERIODOS: { id: Periodo; etiqueta: string }[] = [
   { id: 'hoy', etiqueta: 'Hoy' },
   { id: 'semana', etiqueta: '7 días' },
   { id: 'mes', etiqueta: 'Este mes' },
-  { id: 'mes_anterior', etiqueta: 'Mes anterior' },
+  { id: 'total', etiqueta: 'Total' },
   { id: 'personalizado', etiqueta: 'Otro' },
 ];
 
@@ -170,7 +170,7 @@ export default function RentabilidadScreen({
     hoy: () => [inicioDiaISO(), finDiaISO()],
     semana: () => [inicioSemanaISO(), finDiaISO()],
     mes: () => [inicioMesISO(), finDiaISO()],
-    mes_anterior: () => [inicioMesAnteriorISO(), finMesAnteriorISO()],
+    total: () => [inicioDiaISO(), finDiaISO()],
   };
   const [desde, hasta] =
     periodo === 'personalizado'
@@ -529,43 +529,56 @@ export default function RentabilidadScreen({
                   Entradas y retiros: solo afectan a rentabilidad, no al cierre.
                 </Text>
               </View>
-              <Boton
-                titulo="Añadir"
-                icono="add"
-                variante="secundario"
-                tamanio="sm"
-                onPress={() => setMovimiento((m) => ({ ...m, abierto: true }))}
-              />
             </View>
             {movimientos.length === 0 ? (
-              <Text style={[styles.sinDatos, { color: colores.textoSuave }]}>Sin movimientos registrados</Text>
+              <View style={styles.sinMovimientosVacio}>
+                <Text style={[styles.sinDatos, { color: colores.textoSuave }]}>Sin movimientos registrados</Text>
+                <Boton
+                  titulo="Añadir"
+                  icono="add"
+                  variante="secundario"
+                  tamanio="sm"
+                  onPress={() => setMovimiento((m) => ({ ...m, abierto: true }))}
+                  style={styles.botonFlotanteAbajo}
+                />
+              </View>
             ) : (
-              movimientos.map((mov, indice) => (
-                <View
-                  key={mov.uuid}
-                  style={[
-                    styles.gastoFila,
-                    indice > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colores.borde },
-                  ]}
-                >
-                  <View style={{ flex: 1 }}>
-                    <Text style={[styles.gastoConcepto, { color: colores.texto }]} numberOfLines={1}>
-                      {ETIQUETAS_MOVIMIENTO[mov.tipo]}
-                    </Text>
-                    <Text style={[styles.gastoDetalle, { color: colores.textoSuave }]}>{mov.descripcion}</Text>
-                  </View>
-                  <Text style={[styles.gastoMonto, { color: colores.texto }]}>
-                    {mov.tipo === 'entrada' ? '+' : '−'}{formatearDinero(mov.monto, simbolo)}
-                  </Text>
-                  <Pressable
-                    onPress={() => void eliminarMovimientoCaja(db, mov.id).then(cargar)}
-                    accessibilityLabel="Eliminar movimiento"
-                    style={styles.iconoAccion}
+              <View>
+                {movimientos.map((mov, indice) => (
+                  <View
+                    key={mov.uuid}
+                    style={[
+                      styles.gastoFila,
+                      indice > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colores.borde },
+                    ]}
                   >
-                    <MaterialIcons name="delete-outline" size={18} color={colores.peligro} />
-                  </Pressable>
-                </View>
-              ))
+                    <View style={{ flex: 1 }}>
+                      <Text style={[styles.gastoConcepto, { color: colores.texto }]} numberOfLines={1}>
+                        {ETIQUETAS_MOVIMIENTO[mov.tipo]}
+                      </Text>
+                      <Text style={[styles.gastoDetalle, { color: colores.textoSuave }]}>{mov.descripcion}</Text>
+                    </View>
+                    <Text style={[styles.gastoMonto, { color: colores.texto }]}>
+                      {mov.tipo === 'entrada' ? '+' : '−'}{formatearDinero(mov.monto, simbolo)}
+                    </Text>
+                    <Pressable
+                      onPress={() => void eliminarMovimientoCaja(db, mov.id).then(cargar)}
+                      accessibilityLabel="Eliminar movimiento"
+                      style={styles.iconoAccion}
+                    >
+                      <MaterialIcons name="delete-outline" size={18} color={colores.peligro} />
+                    </Pressable>
+                  </View>
+                ))}
+                <Boton
+                  titulo="Añadir"
+                  icono="add"
+                  variante="secundario"
+                  tamanio="sm"
+                  onPress={() => setMovimiento((m) => ({ ...m, abierto: true }))}
+                  style={styles.botonFlotanteAbajo}
+                />
+              </View>
             )}
           </Tarjeta>
         </ScrollView>
@@ -726,4 +739,9 @@ const styles = StyleSheet.create({
   gastoMonto: { fontSize: typography.cuerpoChico, fontFamily: fuentes.bold, fontVariant: ['tabular-nums'] },
   iconoAccion: { padding: 4 },
   sinDatos: { fontSize: typography.cuerpo, fontFamily: fuentes.regular, textAlign: 'center', paddingVertical: spacing.md },
+  sinMovimientosVacio: { alignItems: 'center', padding: spacing.xl, },
+  botonFlotanteAbajo: {
+    marginTop: spacing.lg,
+    alignSelf: 'center',
+  },
 });

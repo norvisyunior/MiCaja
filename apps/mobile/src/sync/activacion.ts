@@ -202,8 +202,8 @@ export async function contarDatosLocales(db: SQLiteDatabase): Promise<DatosLocal
 
 /**
  * Un dispositivo que se une como trabajador debe ver el catálogo del negocio,
- * no la demostración local. Solo se llama cuando no hay cuentas ni ventas,
- * así que no puede borrar el negocio local de nadie.
+ * no el catálogo local. Solo se llama cuando no hay cuentas ni ventas, así
+ * que no puede borrar el negocio local de nadie.
  */
 export async function limpiarDatosLocales(db: SQLiteDatabase): Promise<void> {
   await db.withTransactionAsync(async () => {
@@ -232,8 +232,7 @@ export async function limpiarDatosLocales(db: SQLiteDatabase): Promise<void> {
  * Borra todo el contenido del negocio en este teléfono. Se usa únicamente
  * cuando el usuario confirma entrar a otro negocio en el mismo dispositivo:
  * de lo contrario las cuentas, ventas y el inventario de dos negocios se
- * mezclarían. Conserva las preferencias de la app y la marca de datos
- * iniciales para no volver a sembrar la demostración.
+ * mezclarían. Conserva las preferencias de la app y la identidad local.
  */
 export async function restablecerDispositivo(db: SQLiteDatabase): Promise<void> {
   await db.withTransactionAsync(async () => {
@@ -254,7 +253,7 @@ export async function restablecerDispositivo(db: SQLiteDatabase): Promise<void> 
     await db.runAsync(
       `DELETE FROM settings WHERE clave NOT IN (
          'empresa_id', 'device_id', 'tema', 'sync_server_url',
-         'nombre_dispositivo', 'datos_iniciales', 'licencia_clave_publica'
+         'nombre_dispositivo', 'licencia_clave_publica'
        )`
     );
   });

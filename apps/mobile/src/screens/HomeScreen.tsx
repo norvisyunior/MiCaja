@@ -12,7 +12,7 @@ import { useSesion } from '../store/sesion';
 import { useSync } from '../store/sync';
 import { useTema } from '../store/tema';
 import { useConexionBackend } from '../sync/conexion';
-import { sincronizarSilencioso } from '../sync/motor';
+import { sincronizarSilencioso, sincronizar } from '../sync/motor';
 import {
   AccionRapida,
   Boton,
@@ -107,7 +107,7 @@ export default function HomeScreen() {
   async function sincronizarAhora() {
     setSyncCompletado(false);
     try {
-      await sincronizarSilencioso(db);
+      await sincronizar(db);              // valida token/device y lanza ErrorApi si hace falta
       const [conf, t, r] = await Promise.all([
         obtenerSettings(db),
         turnoAbierto(db, usuario.id),
@@ -118,7 +118,8 @@ export default function HomeScreen() {
       setResumen(r);
       setSyncCompletado(true);
     } catch {
-      // El estado del store ya refleja el error de sincronización.
+      // No hacer setSyncCompletado(true); la UI quedará con el estado de error
+      // y mostrará el botón “Sincronizar ahora” con el mensaje correspondiente.
     }
   }
 

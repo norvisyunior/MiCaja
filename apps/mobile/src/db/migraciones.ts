@@ -4,7 +4,7 @@ import type { SQLiteDatabase } from 'expo-sqlite';
 import { crearPinHash, esPinHasheado } from '../utils/pin';
 import { generarUsuarioDesdeNombre, normalizarUsuario } from '../utils/usuario';
 
-export const DATABASE_VERSION = 10;
+export const DATABASE_VERSION = 11;
 
 async function existeTabla(db: SQLiteDatabase, tabla: string): Promise<boolean> {
   const fila = await db.getFirstAsync<{ n: number }>(
@@ -494,6 +494,201 @@ export async function asegurarEstructuraV10(db: SQLiteDatabase): Promise<void> {
   );
 }
 
+const CATEGORIAS_DEMO: ReadonlyArray<{ nombre: string; color: string }> = [
+  { nombre: 'Bebidas', color: '#0EA5E9' },
+  { nombre: 'Comida', color: '#F59E0B' },
+  { nombre: 'Dulces', color: '#EC4899' },
+];
+
+const PRODUCTOS_DEMO: ReadonlyArray<{
+  nombre: string;
+  categoria: string;
+  precio: number;
+  emoji: string;
+  color: string;
+  orden: number;
+  stock: number;
+  stockMinimo: number;
+}> = [
+  { nombre: 'Hamburguesa', categoria: 'Comida', precio: 200, emoji: '🍔', color: '#EF4444', orden: 1, stock: 50, stockMinimo: 5 },
+  { nombre: 'Refresco', categoria: 'Bebidas', precio: 50, emoji: '🥤', color: '#0EA5E9', orden: 2, stock: 80, stockMinimo: 10 },
+  { nombre: 'Papas Fritas', categoria: 'Comida', precio: 100, emoji: '🍟', color: '#F97316', orden: 3, stock: 60, stockMinimo: 5 },
+  { nombre: 'Café', categoria: 'Bebidas', precio: 40, emoji: '☕', color: '#8B5CF6', orden: 4, stock: 40, stockMinimo: 10 },
+  { nombre: 'Pizza', categoria: 'Comida', precio: 250, emoji: '🍕', color: '#F59E0B', orden: 5, stock: 12, stockMinimo: 5 },
+  { nombre: 'Helado', categoria: 'Dulces', precio: 60, emoji: '🍦', color: '#EC4899', orden: 6, stock: 0, stockMinimo: 5 },
+];
+
+/**
+ * Limpieza v11: retira el catálogo de demostración que las versiones
+ * anteriores sembraban en instalaciones nuevas. Solo actúa cuando el catálogo
+ * sigue exactamente como lo dejó el seed y el negocio no tiene actividad:
+ * sin licencia, ventas, turnos, conteos ni movimientos distintos del inicial.
+ */
+export async function limpiarCatalogoDemo(db: SQLiteDatabase): Promise<void> {
+  if (!(await existeTabla(db, 'settings'))) return;
+  if ((await leerSettingDirecto(db, 'datos_iniciales')) !== '1') return;
+
+  // Si el negocio ya se activó, el catálogo pudo llegar al servidor y un pull
+  // lo restauraría. En ese caso no se toca nada desde la migración.
+  if (await leerSettingDirecto(db, 'licencia_token')) return;
+  if (!(await existeTabla(db, 'productos')) || !(await existeTabla(db, 'categorias'))) {
+    return;
+  }
+
+  const licenciaLocal = await db.getFirstAsync<{ total: number }>(
+    `SELECT COUNT(*) AS total FROM licencia_local`
+  );
+  if ((licenciaLocal?.total ?? 0) > 0) return;
+
+  const actividad = await db.getFirstAsync<{
+    ventas: number;
+    turnos: number;
+    conteos: number;
+  }>(
+    `SELECT
+       (SELECT COUNT(*) FROM ventas) AS ventas,
+       (SELECT COUNT(*) FROM turnos_caja) AS turnos,
+       (SELECT COUNT(*) FROM conteos_inventario) AS conteos`
+  );
+  if (
+    (actividad?.ventas ?? 0) > 0 ||
+    (actividad?.turnos ?? 0) > 0 ||
+    (actividad?.conteos ?? 0) > 0
+  ) {
+    return;
+  }
+
+  const categorias = await db.getAllAsync<{
+    id: number;
+    uuid: string | null;
+    nombre: string;
+    color: string;
+    activo: number;
+    deleted_at: string | null;
+  }>(`SELECT id, uuid, nombre, color, activo, deleted_at FROM categorias`);
+  if (categorias.length !== CATEGORIAS_DEMO.length) return;
+  for (const esperada of CATEGORIAS_DEMO) {
+    const fila = categorias.find((categoria) => categoria.nombre === esperada.nombre);
+    if (
+      !fila ||
+      fila.color !== esperada.color ||
+      fila.activo !== 1 ||
+      fila.deleted_at
+    ) {
+      return;
+    }
+  }
+
+  const productos = await db.getAllAsync<{
+    id: number;
+    uuid: string | null;
+    nombre: string;
+    precio: number;
+    emoji: string;
+    color: string;
+    orden: number;
+    activo: number;
+    stock: number;
+    stock_minimo: number;
+    deleted_at: string | null;
+    categoria: string | null;
+  }>(
+    `SELECT p.id, p.uuid, p.nombre, p.precio, p.emoji, p.color, p.orden,
+            p.activo, p.stock, p.stock_minimo, p.deleted_at,
+            c.nombre AS categoria
+       FROM productos p
+       LEFT JOIN categorias c ON c.id = p.categoria_id`
+  );
+  if (productos.length !== PRODUCTOS_DEMO.length) return;
+  for (const esperado of PRODUCTOS_DEMO) {
+    const fila = productos.find((producto) => producto.nombre === esperado.nombre);
+    if (
+      !fila ||
+      fila.categoria !== esperado.categoria ||
+      fila.precio !== esperado.precio ||
+      fila.emoji !== esperado.emoji ||
+      fila.color !== esperado.color ||
+      fila.orden !== esperado.orden ||
+      fila.stock !== esperado.stock ||
+      fila.stock_minimo !== esperado.stockMinimo ||
+      fila.activo !== 1 ||
+      fila.deleted_at
+    ) {
+      return;
+    }
+  }
+
+  const idsProductos = productos.map((producto) => producto.id);
+  const idsCategorias = categorias.map((categoria) => categoria.id);
+  const uuidsProductos = productos
+    .map((producto) => producto.uuid)
+    .filter((uuid): uuid is string => Boolean(uuid));
+  const uuidsCategorias = categorias
+    .map((categoria) => categoria.uuid)
+    .filter((uuid): uuid is string => Boolean(uuid));
+
+  const hayMovimientos = await existeTabla(db, 'movimientos_inventario');
+  if (hayMovimientos) {
+    const movimientos = await db.getAllAsync<{ producto_id: number; tipo: string }>(
+      `SELECT producto_id, tipo FROM movimientos_inventario`
+    );
+    const idsEsperados = new Set(idsProductos);
+    if (movimientos.length !== 5) return;
+    for (const movimiento of movimientos) {
+      if (movimiento.tipo !== 'inicial' || !idsEsperados.has(movimiento.producto_id)) {
+        return;
+      }
+    }
+  }
+
+  const hayOutbox = await existeTabla(db, 'sync_outbox');
+  const marcas = (cantidad: number) => Array.from({ length: cantidad }, () => '?').join(', ');
+  const marcasProductos = marcas(idsProductos.length);
+  const marcasCategorias = marcas(idsCategorias.length);
+
+  await db.withTransactionAsync(async () => {
+    if (hayOutbox) {
+      if (uuidsProductos.length > 0) {
+        await db.runAsync(
+          `DELETE FROM sync_outbox
+            WHERE tipo = 'producto_upsert'
+              AND entidad_uuid IN (${marcas(uuidsProductos.length)})`,
+          ...uuidsProductos
+        );
+      }
+      if (uuidsCategorias.length > 0) {
+        await db.runAsync(
+          `DELETE FROM sync_outbox
+            WHERE tipo = 'categoria_upsert'
+              AND entidad_uuid IN (${marcas(uuidsCategorias.length)})`,
+          ...uuidsCategorias
+        );
+      }
+    }
+
+    if (hayMovimientos) {
+      await db.runAsync(
+        `DELETE FROM movimientos_inventario WHERE producto_id IN (${marcasProductos})`,
+        ...idsProductos
+      );
+    }
+
+    await db.runAsync(
+      `DELETE FROM productos WHERE id IN (${marcasProductos})`,
+      ...idsProductos
+    );
+    await db.runAsync(
+      `DELETE FROM categorias
+        WHERE id IN (${marcasCategorias})
+          AND NOT EXISTS (SELECT 1 FROM productos p WHERE p.categoria_id = categorias.id)`,
+      ...idsCategorias
+    );
+    await db.runAsync(
+      `DELETE FROM settings WHERE clave IN ('datos_iniciales', 'sync_snapshot_hecho')`
+    );
+  });
+}
+
 /**
  * Garantiza que todas las cuentas tengan un nombre de usuario único.
  * Se ejecuta al migrar bases antiguas y al restaurar un backup, de modo que
@@ -713,6 +908,7 @@ export async function migrarBase(db: SQLiteDatabase) {
     await asegurarEstructuraV8(db);
     await asegurarEstructuraV9(db);
     await asegurarEstructuraV10(db);
+    await limpiarCatalogoDemo(db);
     await db.execAsync(`PRAGMA user_version = ${DATABASE_VERSION}`);
   }
 }

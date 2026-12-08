@@ -13,7 +13,6 @@ import { Inter_700Bold } from '@expo-google-fonts/inter/700Bold';
 import { Inter_800ExtraBold } from '@expo-google-fonts/inter/800ExtraBold';
 import { Poppins_700Bold } from '@expo-google-fonts/poppins/700Bold';
 import { migrarBase } from './src/db/migraciones';
-import { sembrarDatosIniciales } from './src/db/seed';
 import { obtenerSettings } from './src/db/repos/settings';
 import { listarUsuarios } from './src/db/repos/catalogo';
 import { useSesion } from './src/store/sesion';
@@ -35,7 +34,6 @@ import { fuentes, gradientes, typography } from './src/theme';
 
 async function inicializarBase(db: SQLiteDatabase) {
   await migrarBase(db);
-  await sembrarDatosIniciales(db);
 }
 
 function CargarTema() {
@@ -81,14 +79,12 @@ function Splash() {
 }
 
 function AvisoSinConexion() {
-  const errorCodigo = useSync((s) => s.errorCodigo);
-  const { colores } = useTema();
-  const [entendido, setEntendido] = useState(false);
-  const sinConexion =
-    errorCodigo === 'SIN_CONEXION' || errorCodigo === 'TIEMPO_AGOTADO';
+  const { colores, fijarTema } = useTema();
+  const { conectado, entendido, fijarEntendido } = useSync();
+  const sinConexion = conectado === false;
 
   useEffect(() => {
-    if (!sinConexion) setEntendido(false);
+    if (!sinConexion) fijarEntendido();
   }, [sinConexion]);
 
   if (!sinConexion || entendido) return null;
@@ -98,7 +94,7 @@ function AvisoSinConexion() {
       transparent
       visible
       animationType="fade"
-      onRequestClose={() => setEntendido(true)}
+      onRequestClose={() => fijarEntendido()}
     >
       <View style={[styles.offlineFondo, { backgroundColor: colores.overlay }]}>
         <View style={[styles.offlineTarjeta, { backgroundColor: colores.superficie }]}>
@@ -110,7 +106,7 @@ function AvisoSinConexion() {
           <Boton
             titulo="Entendido"
             tamanio="lg"
-            onPress={() => setEntendido(true)}
+            onPress={() => fijarEntendido()}
             estilo={styles.offlineBoton}
           />
         </View>

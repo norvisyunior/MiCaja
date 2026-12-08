@@ -403,7 +403,7 @@ export async function calcularResumenCierre(
   const otrasSalidas = porTipo('otra_salida');
   // El cierre solo concilia el efectivo de las operaciones de venta. Los
   // gastos y movimientos de caja pertenecen a rentabilidad, no al arqueo.
-  const efectivoEsperado = fondoInicial + ventasEfectivo - devolucionesEfectivo;
+  const efectivoEsperado = fondoInicial + ventasEfectivo;
 
   const desglose: Record<string, number> = {
     fondo_inicial: fondoInicial,

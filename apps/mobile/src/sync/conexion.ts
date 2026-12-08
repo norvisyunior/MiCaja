@@ -13,6 +13,7 @@ export function useConexionBackend(db: SQLiteDatabase, activo: boolean): void {
 
     let vigente = true;
     let comprobando = false;
+    let anterior: boolean | null = null; // Declaración al nivel de la función para que sea accesible en try/catch
 
     async function comprobar() {
       if (!vigente || comprobando) return;
@@ -20,11 +21,17 @@ export function useConexionBackend(db: SQLiteDatabase, activo: boolean): void {
       try {
         const conectado = await verificarServidor(db);
         if (!vigente) return;
-        const anterior = useSync.getState().conectado;
-        useSync.setState({ conectado });
-        if (conectado && anterior === false) pedirSyncAhora();
+        anterior = useSync.getState().conectado;
+        // Sólo actualizar si cambió realmente
+        if (conectado !== anterior) {
+          useSync.setState({ conectado });
+          if (conectado && anterior === false) pedirSyncAhora();
+        }
       } catch {
-        if (vigente) useSync.setState({ conectado: false });
+        if (vigente && anterior !== false) {
+          // Sólo ponemos false si antes estaba en línea (para mostrar banner una vez)
+          useSync.setState({ conectado: false });
+        }
       } finally {
         comprobando = false;
       }
