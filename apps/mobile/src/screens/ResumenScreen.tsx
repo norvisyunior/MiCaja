@@ -18,7 +18,6 @@ import { listarVentas } from '../db/repos/ventas';
 import { obtenerSettings } from '../db/repos/settings';
 import { useTema } from '../store/tema';
 import { useSync } from '../store/sync';
-import { useSesion } from '../store/sesion';
 import {
   Boton,
   Encabezado,
@@ -62,7 +61,6 @@ const DIAS = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'];
 export default function ResumenScreen() {
   const db = useSQLiteContext();
   const ultimaSync = useSync((s) => s.ultimaSync);
-  const usuario = useSesion((s) => s.usuario);
   const { colores } = useTema();
   const navigation = useNavigation<NavigationProp<ParamListRaiz & ParamListTabs>>();
 
@@ -269,16 +267,6 @@ export default function ResumenScreen() {
               </>
             )}
           </Tarjeta>
-
-          {usuario?.rol === 'admin' ? (
-            <Boton
-              titulo="Ver rentabilidad"
-              icono="trending-up"
-              variante="secundario"
-              tamanio="md"
-              onPress={() => navigation.navigate('Rentabilidad')}
-            />
-          ) : null}
 
           <Boton
             titulo="Historial de cierres"

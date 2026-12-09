@@ -79,7 +79,7 @@ function Splash() {
 }
 
 function AvisoSinConexion() {
-  const { colores, fijarTema } = useTema();
+  const { colores } = useTema();
   const { conectado, entendido, fijarEntendido } = useSync();
   const sinConexion = conectado === false;
 

@@ -159,10 +159,17 @@ export async function crearMovimientoCaja(
     monto: number;
     descripcion: string;
     gastoId?: number | null;
+    /**
+     * Identificador idempotente. Si el movimiento ya existe con este uuid
+     * (doble pulsación, reintento tras una caída) se devuelve el existente en
+     * lugar de insertar un duplicado.
+     */
+    uuid?: string;
   }
 ): Promise<MovimientoCaja> {
   if (!(input.monto > 0)) throw new Error('MONTO_INVALIDO');
   let creado: MovimientoCaja | null = null;
+  const uuid = input.uuid ?? nuevoUuid();
 
   await db.withTransactionAsync(async () => {
     const contexto = await obtenerContextoLocal(db);
@@ -171,8 +178,9 @@ export async function crearMovimientoCaja(
       `INSERT INTO movimientos_caja
          (uuid, empresa_id, turno_id, usuario_id, dispositivo_id, tipo, monto,
           descripcion, gasto_id, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      nuevoUuid(),
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(uuid) DO NOTHING`,
+      uuid,
       contexto.empresaId,
       input.turnoId,
       input.usuarioId,
@@ -184,11 +192,13 @@ export async function crearMovimientoCaja(
       ahora,
       ahora
     );
-    await encolarMovimientoCajaUpsert(db, res.lastInsertRowId);
+    if (res.changes > 0) {
+      await encolarMovimientoCajaUpsert(db, res.lastInsertRowId);
+    }
     const fila = await db.getFirstAsync<FilaMovimiento>(
-      `SELECT * FROM movimientos_caja WHERE empresa_id = ? AND id = ?`,
+      `SELECT * FROM movimientos_caja WHERE empresa_id = ? AND uuid = ?`,
       contexto.empresaId,
-      res.lastInsertRowId
+      uuid
     );
     creado = fila ? A_MOVIMIENTO(fila) : null;
   });
@@ -196,6 +206,74 @@ export async function crearMovimientoCaja(
   if (!creado) throw new Error('MOVIMIENTO_NO_CREADO');
   pedirSyncAhora();
   return creado;
+}
+
+export async function obtenerMovimientoCaja(
+  db: SQLiteDatabase,
+  movimientoId: number
+): Promise<MovimientoCaja | null> {
+  const contexto = await obtenerContextoLocal(db);
+  const fila = await db.getFirstAsync<FilaMovimiento>(
+    `SELECT * FROM movimientos_caja
+     WHERE empresa_id = ? AND id = ? AND deleted_at IS NULL`,
+    contexto.empresaId,
+    movimientoId
+  );
+  return fila ? A_MOVIMIENTO(fila) : null;
+}
+
+/**
+ * Edita un movimiento de caja conservando su identidad (uuid) y su historial.
+ * No permite tocar los movimientos generados automáticamente por un gasto.
+ */
+export async function actualizarMovimientoCaja(
+  db: SQLiteDatabase,
+  movimientoId: number,
+  input: {
+    tipo: TipoMovimientoCaja;
+    monto: number;
+    descripcion: string;
+  }
+): Promise<MovimientoCaja> {
+  if (!(input.monto > 0)) throw new Error('MONTO_INVALIDO');
+  let actualizado: MovimientoCaja | null = null;
+
+  await db.withTransactionAsync(async () => {
+    const contexto = await obtenerContextoLocal(db);
+    const actual = await db.getFirstAsync<FilaMovimiento>(
+      `SELECT * FROM movimientos_caja
+       WHERE empresa_id = ? AND id = ? AND deleted_at IS NULL`,
+      contexto.empresaId,
+      movimientoId
+    );
+    if (!actual) throw new Error('MOVIMIENTO_NO_ENCONTRADO');
+    if (actual.tipo === 'gasto' || input.tipo === 'gasto') {
+      throw new Error('MOVIMIENTO_NO_EDITABLE');
+    }
+
+    await db.runAsync(
+      `UPDATE movimientos_caja
+       SET tipo = ?, monto = ?, descripcion = ?, version = version + 1, updated_at = ?
+       WHERE empresa_id = ? AND id = ? AND deleted_at IS NULL`,
+      input.tipo,
+      input.monto,
+      input.descripcion.trim().slice(0, 140),
+      ahoraIso(),
+      contexto.empresaId,
+      movimientoId
+    );
+    await encolarMovimientoCajaUpsert(db, movimientoId);
+    const fila = await db.getFirstAsync<FilaMovimiento>(
+      `SELECT * FROM movimientos_caja WHERE empresa_id = ? AND id = ?`,
+      contexto.empresaId,
+      movimientoId
+    );
+    actualizado = fila ? A_MOVIMIENTO(fila) : null;
+  });
+
+  if (!actualizado) throw new Error('MOVIMIENTO_NO_ACTUALIZADO');
+  pedirSyncAhora();
+  return actualizado;
 }
 
 export async function eliminarMovimientoCaja(
@@ -292,6 +370,31 @@ export async function guardarConteo(
   if (!guardado) throw new Error('CONTEO_NO_GUARDADO');
   pedirSyncAhora();
   return guardado;
+}
+
+/**
+ * Elimina lógicamente un conteo del turno (borrado lógico + versión) para que
+ * el inventario deje de aplicarlo si el usuario vacía el campo de contado.
+ */
+export async function eliminarConteo(
+  db: SQLiteDatabase,
+  conteoId: number
+): Promise<void> {
+  const contexto = await obtenerContextoLocal(db);
+  await db.withTransactionAsync(async () => {
+    const ahora = ahoraIso();
+    await db.runAsync(
+      `UPDATE conteos_inventario
+       SET deleted_at = ?, version = version + 1, updated_at = ?
+       WHERE empresa_id = ? AND id = ? AND deleted_at IS NULL`,
+      ahora,
+      ahora,
+      contexto.empresaId,
+      conteoId
+    );
+    await encolarConteoInventarioUpsert(db, conteoId);
+  });
+  pedirSyncAhora();
 }
 
 export async function aplicarDiferenciasInventario(

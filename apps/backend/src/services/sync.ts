@@ -857,15 +857,17 @@ async function aplicarMovimientoCajaUpsert(
   const resultado = await client.query<{ id: string }>(
     `insert into movimientos_caja
        (id, empresa_id, turno_id, usuario_id, dispositivo_id, tipo, monto,
-        descripcion, gasto_id, deleted_at)
-     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+        descripcion, gasto_id, version, deleted_at)
+     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
      on conflict (empresa_id, id) do update set
        tipo = excluded.tipo,
        monto = excluded.monto,
        descripcion = excluded.descripcion,
        gasto_id = excluded.gasto_id,
+       version = excluded.version,
        deleted_at = excluded.deleted_at,
        updated_at = now()
+     where excluded.version >= movimientos_caja.version
      returning id`,
     [
       data.id,
@@ -877,6 +879,7 @@ async function aplicarMovimientoCajaUpsert(
       data.monto,
       data.descripcion,
       data.gastoId ?? null,
+      data.version,
       data.deletedAt ?? null,
     ]
   );
@@ -934,7 +937,7 @@ async function exigirGestorDispositivo(
     throw new ApiError(
       403,
       'ROL_INSUFICIENTE',
-      'Solo un administrador puede registrar gastos.'
+      'Solo un administrador puede registrar esta operación.'
     );
   }
 }
@@ -966,6 +969,7 @@ export async function aplicarOperacion(
       await exigirGestorDispositivo(client, input.empresaId, input.deviceId);
       return aplicarGastoUpsert(client, input.empresaId, input.payload);
     case 'movimiento_caja_upsert':
+      await exigirGestorDispositivo(client, input.empresaId, input.deviceId);
       return aplicarMovimientoCajaUpsert(
         client,
         input.empresaId,

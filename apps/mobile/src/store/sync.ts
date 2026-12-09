@@ -14,7 +14,7 @@ interface EstadoSync {
   conectado: boolean | null;
   entendido: boolean;
   fijarSincronizando: (valor: boolean) => void;
-  fijarPendientes: (pendientes, fallidas) => void;
+  fijarPendientes: (pendientes: number, fallidas: number) => void;
   fijarUltimaSync: (fecha: string | null) => void;
   fijarError: (error: string | null) => void;
   fijarLicencia: (licencia: ResultadoLicencia | null) => void;

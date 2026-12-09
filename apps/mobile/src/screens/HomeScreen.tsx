@@ -250,6 +250,8 @@ export default function HomeScreen() {
             </View>
 
             <Gradiente colores={gradientes.cta} estilo={styles.hero}>
+              <View pointerEvents="none" style={styles.heroBrilloUno} />
+              <View pointerEvents="none" style={styles.heroBrilloDos} />
               <View style={styles.heroCabecera}>
                 <View style={{ flex: 1 }}>
                   <Text style={styles.heroEtiqueta}>Ventas de hoy</Text>
@@ -271,14 +273,12 @@ export default function HomeScreen() {
                   <Text style={styles.heroMetricaValor}>{String(ventas)}</Text>
                   <Text style={styles.heroMetricaLabel}>ventas</Text>
                 </View>
-                <View style={styles.heroDivisor} />
                 <View style={styles.heroMetrica}>
                   <Text style={styles.heroMetricaValor} numberOfLines={1} adjustsFontSizeToFit>
                     {formatearDinero(ticket, simbolo)}
                   </Text>
                   <Text style={styles.heroMetricaLabel}>ticket medio</Text>
                 </View>
-                <View style={styles.heroDivisor} />
                 <View style={styles.heroMetrica}>
                   <Text style={styles.heroMetricaValor} numberOfLines={1} adjustsFontSizeToFit>
                     {formatearDinero(efectivo, simbolo)}
@@ -309,18 +309,26 @@ export default function HomeScreen() {
             </Gradiente>
 
             <View style={styles.filaTarjetas}>
-              <Tarjeta estilo={styles.tarjetaMini}>
+              <Tarjeta
+                estilo={[
+                  styles.tarjetaMini,
+                  {
+                    backgroundColor: turno ? colores.exitoSuave : colores.advertenciaSuave,
+                    borderColor: turno ? colores.exitoSuave : colores.advertenciaSuave,
+                  },
+                ]}
+              >
                 <View style={styles.miniCabecera}>
                   <View
                     style={[
                       styles.miniIcono,
-                      { backgroundColor: turno ? colores.exitoSuave : colores.advertenciaSuave },
+                      { backgroundColor: turno ? colores.exito : colores.advertencia },
                     ]}
                   >
                     <MaterialIcons
                       name={turno ? 'lock-open' : 'lock'}
-                      size={18}
-                      color={turno ? colores.exito : colores.advertencia}
+                      size={20}
+                      color="#FFFFFF"
                     />
                   </View>
                   <Sello
@@ -345,18 +353,18 @@ export default function HomeScreen() {
                 />
               </Tarjeta>
 
-              <Tarjeta estilo={styles.tarjetaMini}>
+              <Tarjeta
+                estilo={[
+                  styles.tarjetaMini,
+                  { backgroundColor: colores.primarioSuave, borderColor: colores.primarioSuave },
+                ]}
+              >
                 <View style={styles.miniCabecera}>
-                  <View
-                    style={[
-                      styles.miniIcono,
-                      { backgroundColor: colores.primarioSuave },
-                    ]}
-                  >
+                  <View style={[styles.miniIcono, { backgroundColor: colores.primario }]}>
                     {resumen?.topProducto ? (
-                      <Text style={{ fontSize: 20 }}>{resumen.topProducto.emoji}</Text>
+                      <Text style={{ fontSize: 22 }}>{resumen.topProducto.emoji}</Text>
                     ) : (
-                      <MaterialIcons name="emoji-events" size={18} color={colores.textoSuave} />
+                      <MaterialIcons name="emoji-events" size={20} color="#FFFFFF" />
                     )}
                   </View>
                   {resumen?.topProducto ? (
@@ -558,9 +566,28 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
   },
   hero: {
-    borderRadius: radius.tarjeta,
+    borderRadius: 24,
     padding: spacing.lg,
     gap: spacing.md,
+    overflow: 'hidden',
+  },
+  heroBrilloUno: {
+    position: 'absolute',
+    width: 190,
+    height: 190,
+    borderRadius: radius.full,
+    backgroundColor: 'rgba(255,255,255,0.08)',
+    top: -80,
+    right: -60,
+  },
+  heroBrilloDos: {
+    position: 'absolute',
+    width: 130,
+    height: 130,
+    borderRadius: radius.full,
+    backgroundColor: 'rgba(255,255,255,0.05)',
+    bottom: -70,
+    left: -40,
   },
   heroCabecera: {
     flexDirection: 'row',
@@ -583,23 +610,24 @@ const styles = StyleSheet.create({
   heroIcono: {
     width: 44,
     height: 44,
-    borderRadius: radius.md,
+    borderRadius: radius.full,
     backgroundColor: 'rgba(255, 255, 255, 0.16)',
     alignItems: 'center',
     justifyContent: 'center',
   },
   heroMetricas: {
     flexDirection: 'row',
-    alignItems: 'center',
-    paddingTop: spacing.md,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: 'rgba(255, 255, 255, 0.25)',
+    alignItems: 'stretch',
+    gap: spacing.sm,
   },
   heroMetrica: {
     flex: 1,
     alignItems: 'center',
     gap: 3,
-    paddingHorizontal: 4,
+    paddingVertical: 10,
+    paddingHorizontal: 6,
+    backgroundColor: 'rgba(255, 255, 255, 0.13)',
+    borderRadius: radius.md,
   },
   heroMetricaValor: {
     fontSize: typography.cuerpo,
@@ -612,11 +640,6 @@ const styles = StyleSheet.create({
     fontFamily: fuentes.medium,
     textAlign: 'center',
     color: 'rgba(255, 255, 255, 0.76)',
-  },
-  heroDivisor: {
-    width: StyleSheet.hairlineWidth,
-    height: 28,
-    backgroundColor: 'rgba(255, 255, 255, 0.25)',
   },
   heroBarraFila: { gap: 8 },
   heroBarra: {
@@ -637,13 +660,14 @@ const styles = StyleSheet.create({
   },
   filaTarjetas: {
     flexDirection: 'row',
-    gap: spacing.sm,
+    gap: spacing.md,
   },
   tarjetaMini: {
     flex: 1,
     padding: spacing.md,
     gap: 4,
-    minHeight: 158,
+    minHeight: 166,
+    borderRadius: 20,
   },
   miniCabecera: {
     flexDirection: 'row',
@@ -652,9 +676,9 @@ const styles = StyleSheet.create({
     marginBottom: spacing.sm,
   },
   miniIcono: {
-    width: 38,
-    height: 38,
-    borderRadius: radius.md,
+    width: 48,
+    height: 48,
+    borderRadius: radius.full,
     alignItems: 'center',
     justifyContent: 'center',
     overflow: 'hidden',

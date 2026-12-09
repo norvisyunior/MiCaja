@@ -125,6 +125,10 @@ export default function HistorialCierresScreen() {
                   valor={nombreUsuario(item.cerradoPorUsuarioId ?? item.usuarioId)}
                 />
                 <Fila etiqueta="Total vendido" valor={formatearDinero(item.totalEsperado, simbolo)} />
+                <Fila
+                  etiqueta="Transferencias y otros métodos"
+                  valor={formatearDinero(item.desglose?.digital_total ?? 0, simbolo)}
+                />
                 <Fila etiqueta="Efectivo contado" valor={formatearDinero(item.dineroReal ?? 0, simbolo)} />
                 <Fila
                   etiqueta="Diferencia"
@@ -148,6 +152,21 @@ export default function HistorialCierresScreen() {
               valor={nombreUsuario(detalle.cerradoPorUsuarioId ?? detalle.usuarioId)}
             />
             <Fila etiqueta="Ventas" valor={`${detalle.ventasCount} · ${formatearDinero(detalle.totalEsperado, simbolo)}`} />
+            <Fila
+              etiqueta="Ventas cobradas en efectivo"
+              valor={formatearDinero(
+                detalle.desglose?.ventas_efectivo ??
+                  Math.max(
+                    0,
+                    detalle.totalEsperado - (detalle.desglose?.digital_total ?? 0)
+                  ),
+                simbolo
+              )}
+            />
+            <Fila
+              etiqueta="Transferencias y otros métodos"
+              valor={formatearDinero(detalle.desglose?.digital_total ?? 0, simbolo)}
+            />
             <Fila etiqueta="Efectivo esperado" valor={formatearDinero(detalle.efectivoEsperado, simbolo)} />
             <Fila etiqueta="Efectivo contado" valor={formatearDinero(detalle.dineroReal ?? 0, simbolo)} />
             <Fila etiqueta="Diferencia" valor={formatearDinero(detalle.diferencia ?? 0, simbolo)} destacado />

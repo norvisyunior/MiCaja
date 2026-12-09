@@ -11,6 +11,9 @@ import ResumenScreen from '../screens/ResumenScreen';
 import ConfigScreen from '../screens/ConfigScreen';
 import ProductosScreen from '../screens/ProductosScreen';
 import RentabilidadScreen from '../screens/RentabilidadScreen';
+import CapitalScreen from '../screens/CapitalScreen';
+import CapitalDetalleScreen from '../screens/CapitalDetalleScreen';
+import MovimientoCapitalScreen from '../screens/MovimientoCapitalScreen';
 import CierreScreen from '../screens/CierreScreen';
 import HistorialCierresScreen from '../screens/HistorialCierresScreen';
 import { Gradiente } from '../components/UI';
@@ -23,6 +26,9 @@ export type ParamListRaiz = {
   Historial: undefined;
   HistorialCierres: undefined;
   Resumen: undefined;
+  Capital: undefined;
+  CapitalDetalle: { tipo: 'efectivo' | 'digital' | 'inventario' };
+  MovimientoCapital: { movimientoId?: number } | undefined;
   Rentabilidad: undefined;
 };
 
@@ -41,7 +47,7 @@ const ICONOS: Record<keyof ParamListTabs, { activo: NombreIcono; inactivo: Nombr
   Historial: { activo: 'history', inactivo: 'history' },
   Vender: { activo: 'shopping-cart', inactivo: 'shopping-cart' },
   Cierre: { activo: 'lock-outline', inactivo: 'lock-outline' },
-  Configuracion: { activo: 'grid-view', inactivo: 'grid-view' },
+  Configuracion: { activo: 'more-horiz', inactivo: 'more-horiz' },
 };
 
 const ETIQUETAS: Record<keyof ParamListTabs, string> = {
@@ -167,6 +173,9 @@ export function NavegadorRaiz() {
       <Stack.Screen name="Historial" component={HistorialScreen} />
       <Stack.Screen name="HistorialCierres" component={HistorialCierresScreen} />
       <Stack.Screen name="Resumen" component={ResumenScreen} />
+      <Stack.Screen name="Capital" component={CapitalScreen} />
+      <Stack.Screen name="CapitalDetalle" component={CapitalDetalleScreen} />
+      <Stack.Screen name="MovimientoCapital" component={MovimientoCapitalScreen} />
       <Stack.Screen name="Rentabilidad" component={RentabilidadScreen} />
     </Stack.Navigator>
   );

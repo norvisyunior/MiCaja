@@ -167,7 +167,7 @@ export default function ConfigScreen() {
     icono: ReactNode;
     colorFondo: string;
     colorIcono: string;
-    destino: keyof (ParamListRaiz & ParamListTabs);
+    destino: 'Resumen' | 'Capital' | 'Rentabilidad' | 'Cierre';
     soloAdmin?: boolean;
   }[] = [
     {
@@ -177,6 +177,15 @@ export default function ConfigScreen() {
       colorFondo: colores.infoSuave,
       colorIcono: colores.info,
       destino: 'Resumen',
+    },
+    {
+      titulo: 'Capital del negocio',
+      sub: 'Efectivo, cuentas e inventario',
+      icono: <MaterialIcons name="account-balance-wallet" size={22} color={colores.primario} />,
+      colorFondo: colores.primarioSuave,
+      colorIcono: colores.primario,
+      destino: 'Capital',
+      soloAdmin: true,
     },
     {
       titulo: 'Rentabilidad',

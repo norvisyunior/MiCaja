@@ -11,11 +11,6 @@ import {
   listarGastos,
 } from '../db/repos/gastos';
 import {
-  crearMovimientoCaja,
-  eliminarMovimientoCaja,
-  listarMovimientosCajaPorFecha,
-} from '../db/repos/cierre';
-import {
   calcularRentabilidadLocal,
   type ReporteRentabilidadLocal,
 } from '../db/repos/rentabilidad';
@@ -25,9 +20,7 @@ import {
   CATEGORIAS_GASTO,
   type CategoriaGasto,
   type Gasto,
-  type MovimientoCaja,
   type Settings,
-  type TipoMovimientoCaja,
 } from '../types';
 import { useAvisos } from '../store/avisos';
 import { useSesion } from '../store/sesion';
@@ -69,13 +62,6 @@ const PERIODOS: { id: Periodo; etiqueta: string }[] = [
   { id: 'total', etiqueta: 'Total' },
   { id: 'personalizado', etiqueta: 'Otro' },
 ];
-
-const ETIQUETAS_MOVIMIENTO: Record<TipoMovimientoCaja, string> = {
-  entrada: 'Entrada de efectivo',
-  retiro: 'Retiro de efectivo',
-  gasto: 'Gasto desde caja',
-  otra_salida: 'Otra salida',
-};
 
 const ETIQUETAS_CATEGORIA: Record<CategoriaGasto, string> = {
   transporte: 'Transporte',
@@ -145,7 +131,6 @@ export default function RentabilidadScreen({
   const [hastaTexto, setHastaTexto] = useState(() => fechaATexto(new Date().toISOString()));
   const [reporte, setReporte] = useState<ReporteRentabilidadLocal | null>(null);
   const [gastos, setGastos] = useState<Gasto[]>([]);
-  const [movimientos, setMovimientos] = useState<MovimientoCaja[]>([]);
   const [settings, setSettings] = useState<Settings | null>(null);
   const [cargando, setCargando] = useState(true);
   const [borrando, setBorrando] = useState<Gasto | null>(null);
@@ -158,12 +143,6 @@ export default function RentabilidadScreen({
     fecha: fechaATexto(new Date().toISOString()),
     formaPago: 'efectivo',
     guardando: false,
-  });
-  const [movimiento, setMovimiento] = useState({
-    abierto: false,
-    tipo: 'retiro' as TipoMovimientoCaja,
-    monto: '',
-    descripcion: '',
   });
 
   const rangos: Record<Exclude<Periodo, 'personalizado'>, () => [string, string]> = {
@@ -187,9 +166,6 @@ export default function RentabilidadScreen({
       setSettings(conf);
       setReporte(datos);
       setGastos(await listarGastos(db, datos.desde, datos.hasta));
-      setMovimientos(
-        await listarMovimientosCajaPorFecha(db, datos.desde, datos.hasta)
-      );
     } catch {
       mostrarAviso('Error', 'No se pudo calcular la rentabilidad.');
     } finally {
@@ -278,24 +254,6 @@ export default function RentabilidadScreen({
     if (!borrando) return;
     await eliminarGasto(db, borrando.id);
     setBorrando(null);
-    await cargar();
-  }
-
-  async function guardarMovimiento() {
-    const monto = parsearMonto(movimiento.monto);
-    if (!(monto > 0) || !movimiento.descripcion.trim()) {
-      mostrarAviso('Datos incompletos', 'Indica monto y descripción.');
-      return;
-    }
-    const turno = await turnoAbierto(db, usuario?.id ?? 0);
-    await crearMovimientoCaja(db, {
-      turnoId: turno?.id ?? null,
-      usuarioId: usuario?.id ?? null,
-      tipo: movimiento.tipo,
-      monto,
-      descripcion: movimiento.descripcion,
-    });
-    setMovimiento({ abierto: false, tipo: 'retiro', monto: '', descripcion: '' });
     await cargar();
   }
 
@@ -520,103 +478,8 @@ export default function RentabilidadScreen({
               ))
             )}
           </Tarjeta>
-
-          <Tarjeta>
-            <View style={styles.tarjetaCabecera}>
-              <View>
-                <Text style={[styles.tarjetaTitulo, { color: colores.texto }]}>Movimientos de caja</Text>
-                <Text style={[styles.tarjetaSub, { color: colores.textoSuave }]}>
-                  Entradas y retiros: solo afectan a rentabilidad, no al cierre.
-                </Text>
-              </View>
-            </View>
-            {movimientos.length === 0 ? (
-              <View style={styles.sinMovimientosVacio}>
-                <Text style={[styles.sinDatos, { color: colores.textoSuave }]}>Sin movimientos registrados</Text>
-                <Boton
-                  titulo="Añadir"
-                  icono="add"
-                  variante="secundario"
-                  tamanio="sm"
-                  onPress={() => setMovimiento((m) => ({ ...m, abierto: true }))}
-                  style={styles.botonFlotanteAbajo}
-                />
-              </View>
-            ) : (
-              <View>
-                {movimientos.map((mov, indice) => (
-                  <View
-                    key={mov.uuid}
-                    style={[
-                      styles.gastoFila,
-                      indice > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colores.borde },
-                    ]}
-                  >
-                    <View style={{ flex: 1 }}>
-                      <Text style={[styles.gastoConcepto, { color: colores.texto }]} numberOfLines={1}>
-                        {ETIQUETAS_MOVIMIENTO[mov.tipo]}
-                      </Text>
-                      <Text style={[styles.gastoDetalle, { color: colores.textoSuave }]}>{mov.descripcion}</Text>
-                    </View>
-                    <Text style={[styles.gastoMonto, { color: colores.texto }]}>
-                      {mov.tipo === 'entrada' ? '+' : '−'}{formatearDinero(mov.monto, simbolo)}
-                    </Text>
-                    <Pressable
-                      onPress={() => void eliminarMovimientoCaja(db, mov.id).then(cargar)}
-                      accessibilityLabel="Eliminar movimiento"
-                      style={styles.iconoAccion}
-                    >
-                      <MaterialIcons name="delete-outline" size={18} color={colores.peligro} />
-                    </Pressable>
-                  </View>
-                ))}
-                <Boton
-                  titulo="Añadir"
-                  icono="add"
-                  variante="secundario"
-                  tamanio="sm"
-                  onPress={() => setMovimiento((m) => ({ ...m, abierto: true }))}
-                  style={styles.botonFlotanteAbajo}
-                />
-              </View>
-            )}
-          </Tarjeta>
         </ScrollView>
       </Superficie>
-
-      <Hoja
-        visible={movimiento.abierto}
-        onCerrar={() => setMovimiento((m) => ({ ...m, abierto: false }))}
-        titulo="Movimiento de caja"
-        subtitulo="Solo para rentabilidad; no modifica el cierre del día."
-        pie={<Boton titulo="Guardar movimiento" icono="save" onPress={() => void guardarMovimiento()} />}
-      >
-        <Text style={[styles.etiqueta, { color: colores.textoSuave }]}>Tipo</Text>
-        <View style={styles.categoriasChips}>
-          {(['entrada', 'retiro', 'otra_salida'] as TipoMovimientoCaja[]).map((tipo) => (
-            <Chip
-              key={tipo}
-              etiqueta={ETIQUETAS_MOVIMIENTO[tipo]}
-              activo={movimiento.tipo === tipo}
-              onPress={() => setMovimiento((m) => ({ ...m, tipo }))}
-            />
-          ))}
-        </View>
-        <Campo
-          etiqueta="Monto"
-          valor={movimiento.monto}
-          onChange={(t) => setMovimiento((m) => ({ ...m, monto: t }))}
-          teclado="numeric"
-          sufijo={simbolo}
-        />
-        <Campo
-          etiqueta="Descripción"
-          valor={movimiento.descripcion}
-          onChange={(t) => setMovimiento((m) => ({ ...m, descripcion: t }))}
-          placeholder="Motivo del movimiento"
-          maxLength={140}
-        />
-      </Hoja>
 
       <Hoja
         visible={forma.abierto}

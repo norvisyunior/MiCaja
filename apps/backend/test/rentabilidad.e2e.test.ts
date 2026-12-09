@@ -345,6 +345,30 @@ describe.skipIf(!ejecutar)('rentabilidad E2E', () => {
     expect(gastoDependiente.body.results[0].estado).toBe('rechazada');
     expect(gastoDependiente.body.results[0].error).toContain('ROL_INSUFICIENTE');
 
+    const movimientoDependiente = await request(app)
+      .post('/api/sync/push')
+      .set('Authorization', `Bearer ${trabajador.body.token}`)
+      .send({
+        deviceId: trabajador.body.dispositivo.id,
+        operations: [
+          {
+            operationId: crypto.randomUUID(),
+            tipo: 'movimiento_caja_upsert',
+            timestamp: Date.now(),
+            payload: {
+              id: crypto.randomUUID(),
+              tipo: 'entrada',
+              monto: 1,
+              descripcion: 'Inyección de trabajador',
+              version: 1,
+            },
+          },
+        ],
+      });
+    expect(movimientoDependiente.status).toBe(200);
+    expect(movimientoDependiente.body.results[0].estado).toBe('rechazada');
+    expect(movimientoDependiente.body.results[0].error).toContain('ROL_INSUFICIENTE');
+
     const ajena = await crearEmpresaYActivar(`Ajena ${sufijo}`);
     empresaAjenaId = ajena.empresaId;
     const reporteAjeno = await request(app)
