@@ -200,7 +200,7 @@ export const gastoInputSchema = z.object({
 
 export type GastoInput = z.infer<typeof gastoInputSchema>;
 
-export const FORMAS_PAGO_COMPRA = ['efectivo', 'digital'] as const;
+export const FORMAS_PAGO_COMPRA = ['efectivo', 'digital', 'mixto'] as const;
 
 export const compraItemInputSchema = z.object({
   id: uuidSchema,
@@ -214,14 +214,43 @@ export const compraItemInputSchema = z.object({
 
 export type CompraItemInput = z.infer<typeof compraItemInputSchema>;
 
-export const compraInputSchema = z.object({
-  id: uuidSchema,
-  usuarioId: uuidSchema,
-  fecha: z.string().datetime(),
-  formaPago: z.enum(FORMAS_PAGO_COMPRA),
-  total: z.number().finite().positive().max(MAX_MONTO),
-  items: z.array(compraItemInputSchema).min(1).max(200),
-});
+export const compraInputSchema = z
+  .object({
+    id: uuidSchema,
+    usuarioId: uuidSchema,
+    fecha: z.string().datetime(),
+    formaPago: z.enum(FORMAS_PAGO_COMPRA),
+    total: z.number().finite().positive().max(MAX_MONTO),
+    /** Parte en efectivo. Obligatoria y positiva solo en pago mixto. */
+    montoEfectivo: z.number().finite().min(0).max(MAX_MONTO).optional(),
+    /** Parte por transferencia. Obligatoria y positiva solo en pago mixto. */
+    montoDigital: z.number().finite().min(0).max(MAX_MONTO).optional(),
+    /**
+     * Nombre del proveedor al momento de la compra. El backend no conoce la
+     * agenda local de proveedores; `null` o ausente equivale a la opción "Otro".
+     */
+    proveedorNombre: z.string().trim().max(120).nullable().optional(),
+    items: z.array(compraItemInputSchema).min(1).max(200),
+  })
+  .superRefine((data, ctx) => {
+    if (data.formaPago !== 'mixto') return;
+    const efectivo = data.montoEfectivo;
+    const digital = data.montoDigital;
+    if (
+      typeof efectivo !== 'number' ||
+      typeof digital !== 'number' ||
+      !(efectivo > 0) ||
+      !(digital > 0) ||
+      Math.abs(efectivo + digital - data.total) > 0.01 + 1e-9
+    ) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['montoEfectivo'],
+        message:
+          'En el pago mixto, montoEfectivo y montoDigital deben ser mayores que cero y sumar el total.',
+      });
+    }
+  });
 
 export type CompraInput = z.infer<typeof compraInputSchema>;
 

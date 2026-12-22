@@ -12,23 +12,28 @@ import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { useSQLiteContext } from 'expo-sqlite';
 import { obtenerSettings } from '../db/repos/settings';
+import { listarProveedores } from '../db/repos/proveedores';
 import type { LineaCompraBorrador } from '../store/compraBorrador';
 import { totalBorrador, useCompraBorrador } from '../store/compraBorrador';
+import type { Proveedor } from '../types';
 import { useAvisos } from '../store/avisos';
 import { useTema } from '../store/tema';
 import {
   Boton,
   Contador,
   Encabezado,
+  Hoja,
   ListaVacia,
   Pantalla,
   Superficie,
   Tarjeta,
+  type NombreIcono,
 } from '../components/UI';
 import { CampoCompacto, PasosCompra } from '../components/ComprasUI';
 import { fuentes, radius, spacing, typography } from '../theme';
 import { formatearDinero } from '../utils/fechas';
 import { subtotalLineaCompra } from '../utils/compra';
+import { etiquetaReposicion } from '../utils/proveedores';
 import type { ParamListRaiz } from '../navigation';
 
 function TarjetaLinea({
@@ -140,6 +145,84 @@ function TarjetaLinea({
   );
 }
 
+function detalleProveedor(proveedor: Proveedor): string {
+  const contacto = [proveedor.contacto, proveedor.telefono].filter(
+    (valor): valor is string => typeof valor === 'string' && valor.length > 0
+  );
+  return contacto.length > 0
+    ? contacto.join(' · ')
+    : etiquetaReposicion(proveedor.diasReposicion);
+}
+
+function OpcionProveedor({
+  icono,
+  nombre,
+  detalle,
+  seleccionado,
+  onPress,
+}: {
+  icono: NombreIcono;
+  nombre: string;
+  detalle: string;
+  seleccionado: boolean;
+  onPress: () => void;
+}) {
+  const { colores } = useTema();
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="radio"
+      accessibilityState={{ selected: seleccionado }}
+      accessibilityLabel={nombre}
+      accessibilityHint={detalle}
+      style={({ pressed }) => [
+        styles.opcionProveedor,
+        {
+          backgroundColor: seleccionado ? colores.primarioSuave : colores.superficie,
+          borderColor: seleccionado ? colores.primario : colores.borde,
+          opacity: pressed ? 0.82 : 1,
+        },
+      ]}
+    >
+      <View
+        style={[
+          styles.opcionIcono,
+          {
+            backgroundColor: seleccionado
+              ? colores.primario
+              : colores.superficieSuave,
+          },
+        ]}
+      >
+        <MaterialIcons
+          name={icono}
+          size={18}
+          color={seleccionado ? '#FFFFFF' : colores.textoSuave}
+        />
+      </View>
+      <View style={{ flex: 1, minWidth: 0 }}>
+        <Text
+          style={[styles.opcionNombre, { color: colores.texto }]}
+          numberOfLines={1}
+        >
+          {nombre}
+        </Text>
+        {detalle ? (
+          <Text
+            style={[styles.opcionDetalle, { color: colores.textoSuave }]}
+            numberOfLines={1}
+          >
+            {detalle}
+          </Text>
+        ) : null}
+      </View>
+      {seleccionado ? (
+        <MaterialIcons name="check-circle" size={20} color={colores.primario} />
+      ) : null}
+    </Pressable>
+  );
+}
+
 export default function ComprasDetalleScreen() {
   const db = useSQLiteContext();
   const { colores } = useTema();
@@ -147,12 +230,16 @@ export default function ComprasDetalleScreen() {
   const mostrarAviso = useAvisos((s) => s.mostrar);
 
   const lineas = useCompraBorrador((s) => s.lineas);
+  const proveedor = useCompraBorrador((s) => s.proveedor);
   const aumentar = useCompraBorrador((s) => s.aumentar);
   const disminuir = useCompraBorrador((s) => s.disminuir);
   const quitar = useCompraBorrador((s) => s.quitar);
   const setCosto = useCompraBorrador((s) => s.setCosto);
+  const elegirProveedor = useCompraBorrador((s) => s.elegirProveedor);
 
   const [simbolo, setSimbolo] = useState('$');
+  const [proveedores, setProveedores] = useState<Proveedor[]>([]);
+  const [hojaProveedor, setHojaProveedor] = useState(false);
 
   useFocusEffect(
     useCallback(() => {
@@ -160,6 +247,11 @@ export default function ComprasDetalleScreen() {
       void obtenerSettings(db)
         .then((conf) => {
           if (activo) setSimbolo(conf.simboloMoneda || '$');
+        })
+        .catch(() => {});
+      void listarProveedores(db)
+        .then((lista) => {
+          if (activo) setProveedores(lista);
         })
         .catch(() => {});
       return () => {
@@ -257,6 +349,58 @@ export default function ComprasDetalleScreen() {
               </Text>
             </Pressable>
 
+            <Tarjeta estilo={styles.proveedorCard} padding={spacing.sm + 4}>
+              <View
+                style={[
+                  styles.proveedorIcono,
+                  { backgroundColor: colores.primarioSuave },
+                ]}
+              >
+                <MaterialIcons
+                  name={proveedor ? 'local-shipping' : 'remove-circle-outline'}
+                  size={19}
+                  color={colores.primario}
+                />
+              </View>
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text
+                  style={[styles.proveedorEtiqueta, { color: colores.textoSuave }]}
+                >
+                  Proveedor
+                </Text>
+                <Text
+                  style={[styles.proveedorNombre, { color: colores.texto }]}
+                  numberOfLines={1}
+                >
+                  {proveedor ? proveedor.nombre : 'Otro'}
+                </Text>
+              </View>
+              <Pressable
+                onPress={() => setHojaProveedor(true)}
+                accessibilityRole="button"
+                accessibilityLabel={
+                  proveedor ? 'Cambiar proveedor' : 'Elegir proveedor'
+                }
+                hitSlop={6}
+                style={({ pressed }) => [
+                  styles.elegirProveedor,
+                  {
+                    backgroundColor: colores.primarioSuave,
+                    opacity: pressed ? 0.7 : 1,
+                  },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.elegirProveedorTexto,
+                    { color: colores.primario },
+                  ]}
+                >
+                  {proveedor ? 'Cambiar' : 'Elegir'}
+                </Text>
+              </Pressable>
+            </Tarjeta>
+
             <View
               style={[
                 styles.totalCard,
@@ -311,6 +455,45 @@ export default function ComprasDetalleScreen() {
           </ScrollView>
         )}
       </Superficie>
+
+      <Hoja
+        visible={hojaProveedor}
+        onCerrar={() => setHojaProveedor(false)}
+        titulo="Proveedor de la compra"
+        subtitulo="Elige un proveedor guardado o la opción Otro."
+      >
+        <View style={{ gap: spacing.sm }}>
+          <OpcionProveedor
+            icono="remove-circle-outline"
+            nombre="Otro"
+            detalle="Sin proveedor asignado"
+            seleccionado={proveedor === null}
+            onPress={() => {
+              elegirProveedor(null);
+              setHojaProveedor(false);
+            }}
+          />
+          {proveedores.map((item) => (
+            <OpcionProveedor
+              key={item.id}
+              icono="local-shipping"
+              nombre={item.nombre}
+              detalle={detalleProveedor(item)}
+              seleccionado={proveedor?.id === item.id}
+              onPress={() => {
+                elegirProveedor({ id: item.id, nombre: item.nombre });
+                setHojaProveedor(false);
+              }}
+            />
+          ))}
+          {proveedores.length === 0 ? (
+            <Text style={[styles.nota, { color: colores.textoSuave }]}>
+              No tienes proveedores guardados. Puedes registrar la compra como Otro o crearlos
+              desde Proveedores.
+            </Text>
+          ) : null}
+        </View>
+      </Hoja>
     </Pantalla>
   );
 }
@@ -395,6 +578,69 @@ const styles = StyleSheet.create({
   agregarOtroTexto: {
     fontSize: typography.cuerpoChico,
     fontFamily: fuentes.semibold,
+  },
+
+  proveedorCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm + 2,
+  },
+  proveedorIcono: {
+    width: 40,
+    height: 40,
+    borderRadius: radius.md,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  proveedorEtiqueta: {
+    fontSize: 10.5,
+    fontFamily: fuentes.semibold,
+    letterSpacing: 0.5,
+    textTransform: 'uppercase',
+  },
+  proveedorNombre: {
+    fontSize: typography.cuerpoChico + 0.5,
+    fontFamily: fuentes.semibold,
+    letterSpacing: -0.1,
+    marginTop: 1,
+  },
+  elegirProveedor: {
+    height: 34,
+    paddingHorizontal: spacing.sm + 4,
+    borderRadius: radius.full,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  elegirProveedorTexto: {
+    fontSize: 12,
+    fontFamily: fuentes.semibold,
+  },
+
+  opcionProveedor: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm + 2,
+    borderWidth: 1.5,
+    borderRadius: radius.lg,
+    paddingHorizontal: spacing.sm + 2,
+    paddingVertical: spacing.sm + 2,
+  },
+  opcionIcono: {
+    width: 38,
+    height: 38,
+    borderRadius: radius.md,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  opcionNombre: {
+    fontSize: typography.cuerpoChico + 0.5,
+    fontFamily: fuentes.semibold,
+    letterSpacing: -0.1,
+  },
+  opcionDetalle: {
+    fontSize: 11,
+    fontFamily: fuentes.regular,
+    marginTop: 2,
   },
 
   totalCard: {

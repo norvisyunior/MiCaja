@@ -207,6 +207,7 @@ export async function contarDatosLocales(db: SQLiteDatabase): Promise<DatosLocal
  */
 export async function limpiarDatosLocales(db: SQLiteDatabase): Promise<void> {
   await db.withTransactionAsync(async () => {
+    await db.runAsync(`DELETE FROM proveedores`);
     await db.runAsync(`DELETE FROM compra_items`);
     await db.runAsync(`DELETE FROM compras`);
     await db.runAsync(`DELETE FROM venta_items`);
@@ -238,6 +239,7 @@ export async function limpiarDatosLocales(db: SQLiteDatabase): Promise<void> {
  */
 export async function restablecerDispositivo(db: SQLiteDatabase): Promise<void> {
   await db.withTransactionAsync(async () => {
+    await db.runAsync(`DELETE FROM proveedores`);
     await db.runAsync(`DELETE FROM compra_items`);
     await db.runAsync(`DELETE FROM compras`);
     await db.runAsync(`DELETE FROM venta_items`);

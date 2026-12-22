@@ -21,7 +21,7 @@ function crearProducto(overrides: Partial<Producto> = {}): Producto {
 
 describe('useCompraBorrador.fijarCantidad', () => {
   beforeEach(() => {
-    useCompraBorrador.setState({ lineas: [] });
+    useCompraBorrador.setState({ lineas: [], proveedor: null });
   });
 
   it('agrega un producto con la cantidad indicada directamente', () => {
@@ -50,5 +50,44 @@ describe('useCompraBorrador.fijarCantidad', () => {
     useCompraBorrador.getState().fijarCantidad(producto, 2.5);
 
     expect(useCompraBorrador.getState().lineas).toHaveLength(0);
+  });
+});
+
+describe('useCompraBorrador proveedor', () => {
+  beforeEach(() => {
+    useCompraBorrador.setState({ lineas: [], proveedor: null });
+  });
+
+  it('empieza en la opción Otro (sin proveedor)', () => {
+    expect(useCompraBorrador.getState().proveedor).toBeNull();
+  });
+
+  it('guarda el proveedor elegido y permite volver a Otro', () => {
+    const proveedor = { id: 4, nombre: 'Distribuidora La Estrella' };
+    useCompraBorrador.getState().elegirProveedor(proveedor);
+    expect(useCompraBorrador.getState().proveedor).toEqual(proveedor);
+
+    useCompraBorrador.getState().elegirProveedor(null);
+    expect(useCompraBorrador.getState().proveedor).toBeNull();
+  });
+
+  it('iniciar y limpiar reinician el proveedor a Otro', () => {
+    const proveedor = { id: 4, nombre: 'Distribuidora La Estrella' };
+
+    useCompraBorrador.getState().elegirProveedor(proveedor);
+    useCompraBorrador.getState().iniciar();
+    expect(useCompraBorrador.getState().proveedor).toBeNull();
+
+    useCompraBorrador.getState().elegirProveedor(proveedor);
+    useCompraBorrador.getState().limpiar();
+    expect(useCompraBorrador.getState().proveedor).toBeNull();
+  });
+
+  it('conserva el proveedor al agregar o quitar productos', () => {
+    const proveedor = { id: 2, nombre: 'Almacén Central' };
+    useCompraBorrador.getState().elegirProveedor(proveedor);
+    useCompraBorrador.getState().fijarCantidad(crearProducto(), 5);
+
+    expect(useCompraBorrador.getState().proveedor).toEqual(proveedor);
   });
 });

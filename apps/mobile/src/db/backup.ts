@@ -6,6 +6,10 @@ import type { SQLiteDatabase } from 'expo-sqlite';
 import {
   asegurarEstructuraV7,
   asegurarEstructuraV8,
+  asegurarEstructuraV9,
+  asegurarEstructuraV10,
+  asegurarEstructuraV12,
+  asegurarEstructuraV13,
   asegurarUsernames,
 } from './migraciones';
 
@@ -31,11 +35,12 @@ const TABLAS_V2 = [
   'compra_items',
   'movimientos_caja',
   'conteos_inventario',
+  'proveedores',
 ];
 
 // Tablas añadidas después de publicar el formato de backup v2: los archivos
 // antiguos que no las traen siguen siendo válidos.
-const TABLAS_V2_OPCIONALES = ['compras', 'compra_items'];
+const TABLAS_V2_OPCIONALES = ['compras', 'compra_items', 'proveedores'];
 
 async function leerContenidoArchivo(uri: string): Promise<string> {
   if (Platform.OS === 'web') {
@@ -312,6 +317,10 @@ export async function restaurarBackup(
       await asegurarUsernames(db);
       await asegurarEstructuraV7(db);
       await asegurarEstructuraV8(db);
+      await asegurarEstructuraV9(db);
+      await asegurarEstructuraV10(db);
+      await asegurarEstructuraV12(db);
+      await asegurarEstructuraV13(db);
 
       await db.execAsync('COMMIT');
     } catch (e) {

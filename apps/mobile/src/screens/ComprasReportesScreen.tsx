@@ -22,8 +22,13 @@ import {
   type NombreIcono,
 } from '../components/UI';
 import { estilosCompras, NotaCompras } from '../components/ComprasUI';
+import {
+  FiltroFechaCompras,
+  useFiltroFechaCompras,
+} from '../components/FiltroFechaCompras';
 import { fuentes, gradientes, radius, sombraTarjeta, spacing, typography } from '../theme';
 import { formatearDinero } from '../utils/fechas';
+import { filtrarPorRangoFecha } from '../utils/filtroFecha';
 import type { ParamListRaiz } from '../navigation';
 
 function Metrica({
@@ -129,6 +134,7 @@ export default function ComprasReportesScreen() {
   const [compras, setCompras] = useState<Compra[]>([]);
   const [settings, setSettings] = useState<Settings | null>(null);
   const [cargando, setCargando] = useState(true);
+  const filtroFecha = useFiltroFechaCompras(mostrarAviso);
 
   const cargar = useCallback(async () => {
     try {
@@ -151,9 +157,14 @@ export default function ComprasReportesScreen() {
   const simbolo = settings?.simboloMoneda ?? '$';
   const esAdmin = usuario?.rol === 'admin';
 
+  const comprasPeriodo = useMemo(
+    () => filtrarPorRangoFecha(compras, filtroFecha.rango),
+    [compras, filtroFecha.rango]
+  );
+
   const datos = useMemo(() => {
-    const activas = compras.filter((compra) => compra.deletedAt === null);
-    const anuladas = compras.length - activas.length;
+    const activas = comprasPeriodo.filter((compra) => compra.deletedAt === null);
+    const anuladas = comprasPeriodo.length - activas.length;
     const totalComprado = activas.reduce((suma, compra) => suma + compra.total, 0);
     const ahora = new Date();
     const delMes = activas.filter((compra) => {
@@ -163,12 +174,12 @@ export default function ComprasReportesScreen() {
       );
     });
     const totalMes = delMes.reduce((suma, compra) => suma + compra.total, 0);
-    const totalEfectivo = activas
-      .filter((compra) => compra.formaPago === 'efectivo')
-      .reduce((suma, compra) => suma + compra.total, 0);
-    const totalDigital = activas
-      .filter((compra) => compra.formaPago === 'digital')
-      .reduce((suma, compra) => suma + compra.total, 0);
+    const totalEfectivo = activas.reduce((suma, compra) => suma + compra.montoEfectivo, 0);
+    const totalDigital = activas.reduce((suma, compra) => suma + compra.montoDigital, 0);
+    const mixtas = activas.filter((compra) => compra.formaPago === 'mixto');
+    const totalMixto = mixtas.reduce((suma, compra) => suma + compra.total, 0);
+    const efectivoMixto = mixtas.reduce((suma, compra) => suma + compra.montoEfectivo, 0);
+    const digitalMixto = mixtas.reduce((suma, compra) => suma + compra.montoDigital, 0);
     const ticketPromedio = activas.length > 0 ? totalComprado / activas.length : 0;
 
     const porProducto = new Map<string, { nombre: string; cantidad: number; total: number }>();
@@ -198,10 +209,30 @@ export default function ComprasReportesScreen() {
       totalMes,
       totalEfectivo,
       totalDigital,
+      cantidadMixtas: mixtas.length,
+      totalMixto,
+      efectivoMixto,
+      digitalMixto,
       ticketPromedio,
       topProductos,
     };
-  }, [compras]);
+  }, [comprasPeriodo]);
+
+  const filtro = filtroFecha.filtro;
+  const metricaTitulo =
+    filtro === 'todas'
+      ? 'Compras del mes'
+      : filtro === 'hoy'
+        ? 'Compras de hoy'
+        : filtro === 'semana'
+          ? 'Compras de la semana'
+          : filtro === 'mes'
+            ? 'Compras del mes'
+            : filtro === 'fecha'
+              ? 'Compras del día'
+              : 'Compras del rango';
+  const metricaCantidad = filtro === 'todas' ? datos.cantidadMes : datos.cantidadActivas;
+  const metricaTotal = filtro === 'todas' ? datos.totalMes : datos.totalComprado;
 
   function nuevaCompra() {
     iniciarBorrador();
@@ -239,32 +270,54 @@ export default function ComprasReportesScreen() {
         {cargando && !settings ? (
           <EstadoCarga />
         ) : (
-          <ScrollView
-            contentContainerStyle={estilosCompras.contenido}
-            showsVerticalScrollIndicator={false}
-          >
-            {datos.cantidadActivas === 0 ? (
-              <>
-                <Tarjeta>
-                  <ListaVacia
-                    emoji="📊"
-                    titulo="Sin datos de compras"
-                    subtitulo="Registra tu primera compra para ver el resumen y los productos más comprados."
+          <>
+            {compras.length > 0 ? <FiltroFechaCompras control={filtroFecha} /> : null}
+            <ScrollView
+              contentContainerStyle={[
+                estilosCompras.contenido,
+                compras.length > 0 && { paddingTop: spacing.sm },
+              ]}
+              showsVerticalScrollIndicator={false}
+              keyboardShouldPersistTaps="handled"
+            >
+              {compras.length === 0 ? (
+                <>
+                  <Tarjeta>
+                    <ListaVacia
+                      emoji="📊"
+                      titulo="Sin datos de compras"
+                      subtitulo="Registra tu primera compra para ver el resumen y los productos más comprados."
+                    />
+                  </Tarjeta>
+                  <Boton
+                    titulo="Nueva compra"
+                    icono="add-shopping-cart"
+                    onPress={nuevaCompra}
                   />
-                </Tarjeta>
-                <Boton
-                  titulo="Nueva compra"
-                  icono="add-shopping-cart"
-                  onPress={nuevaCompra}
-                />
-                {datos.anuladas > 0 ? (
-                  <NotaCompras
-                    texto={`${datos.anuladas} compra(s) anulada(s) no se incluyen en los totales.`}
+                </>
+              ) : datos.cantidadActivas === 0 ? (
+                <>
+                  <Tarjeta>
+                    <ListaVacia
+                      emoji="🔎"
+                      titulo="Sin compras en este período"
+                      subtitulo="Prueba con otro filtro o selecciona Todas."
+                    />
+                  </Tarjeta>
+                  {datos.anuladas > 0 ? (
+                    <NotaCompras
+                      texto={`${datos.anuladas} compra(s) anulada(s) del período no se incluyen en los totales.`}
+                    />
+                  ) : null}
+                  <Boton
+                    titulo="Nueva compra"
+                    icono="add-shopping-cart"
+                    variante="secundario"
+                    onPress={nuevaCompra}
                   />
-                ) : null}
-              </>
-            ) : (
-              <>
+                </>
+              ) : (
+                <>
                 <Gradiente
                   colores={gradientes.cta}
                   inicio={{ x: 0, y: 0 }}
@@ -291,9 +344,9 @@ export default function ComprasReportesScreen() {
 
                 <View style={styles.metricasFila}>
                   <Metrica
-                    titulo="Compras del mes"
-                    valor={String(datos.cantidadMes)}
-                    sub={formatearDinero(datos.totalMes, simbolo)}
+                    titulo={metricaTitulo}
+                    valor={String(metricaCantidad)}
+                    sub={formatearDinero(metricaTotal, simbolo)}
                     icono="calendar-month"
                   />
                   <Metrica
@@ -323,6 +376,45 @@ export default function ComprasReportesScreen() {
                     color={colores.info}
                     icono="credit-card"
                   />
+                  {datos.cantidadMixtas > 0 ? (
+                    <View
+                      style={[
+                        styles.mixtoResumen,
+                        {
+                          backgroundColor: colores.superficieSuave,
+                          borderColor: colores.borde,
+                        },
+                      ]}
+                    >
+                      <View style={styles.mixtoResumenCabecera}>
+                        <View style={styles.mixtoResumenEtiquetaFila}>
+                          <MaterialIcons
+                            name="swap-horiz"
+                            size={15}
+                            color={colores.primario}
+                          />
+                          <Text
+                            style={[styles.mixtoResumenTitulo, { color: colores.texto }]}
+                            numberOfLines={1}
+                          >
+                            {datos.cantidadMixtas}{' '}
+                            {datos.cantidadMixtas === 1
+                              ? 'compra mixta'
+                              : 'compras mixtas'}
+                          </Text>
+                        </View>
+                        <Text style={[styles.mixtoResumenTotal, { color: colores.texto }]}>
+                          {formatearDinero(datos.totalMixto, simbolo)}
+                        </Text>
+                      </View>
+                      <Text
+                        style={[styles.mixtoResumenDetalle, { color: colores.textoSuave }]}
+                      >
+                        {formatearDinero(datos.efectivoMixto, simbolo)} en efectivo ·{' '}
+                        {formatearDinero(datos.digitalMixto, simbolo)} por transferencia
+                      </Text>
+                    </View>
+                  ) : null}
                 </Tarjeta>
 
                 <Tarjeta estilo={{ gap: spacing.sm }}>
@@ -367,12 +459,13 @@ export default function ComprasReportesScreen() {
 
                 {datos.anuladas > 0 ? (
                   <NotaCompras
-                    texto={`${datos.anuladas} compra(s) anulada(s) no se incluyen en los totales.`}
+                    texto={`${datos.anuladas} compra(s) anulada(s) del período no se incluyen en los totales.`}
                   />
                 ) : null}
-              </>
-            )}
-          </ScrollView>
+                </>
+              )}
+            </ScrollView>
+          </>
         )}
       </Superficie>
     </Pantalla>
@@ -455,6 +548,40 @@ const styles = StyleSheet.create({
     fontSize: typography.cuerpo,
     fontFamily: fuentes.semibold,
     letterSpacing: -0.1,
+  },
+  mixtoResumen: {
+    borderWidth: 1,
+    borderRadius: radius.md,
+    padding: spacing.sm,
+    gap: 4,
+  },
+  mixtoResumenCabecera: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+  },
+  mixtoResumenEtiquetaFila: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    flex: 1,
+    minWidth: 0,
+  },
+  mixtoResumenTitulo: {
+    fontSize: typography.cuerpoChico,
+    fontFamily: fuentes.medium,
+  },
+  mixtoResumenTotal: {
+    fontSize: typography.cuerpoChico,
+    fontFamily: fuentes.semibold,
+    fontVariant: ['tabular-nums'],
+  },
+  mixtoResumenDetalle: {
+    fontSize: 10.5,
+    fontFamily: fuentes.regular,
+    lineHeight: 15,
+    fontVariant: ['tabular-nums'],
   },
 
   barraCabecera: {

@@ -12,9 +12,17 @@ export interface LineaCompraBorrador {
   costo: string;
 }
 
+export interface ProveedorCompraBorrador {
+  id: number;
+  nombre: string;
+}
+
 interface EstadoCompraBorrador {
   lineas: LineaCompraBorrador[];
+  /** Proveedor elegido para la compra; `null` representa la opción "Otro". */
+  proveedor: ProveedorCompraBorrador | null;
   iniciar: () => void;
+  elegirProveedor: (proveedor: ProveedorCompraBorrador | null) => void;
   fijarCantidad: (producto: Producto, cantidad: number) => void;
   quitar: (productoId: number) => void;
   aumentar: (productoId: number) => void;
@@ -31,7 +39,9 @@ function costoInicial(producto: Producto): string {
 
 export const useCompraBorrador = create<EstadoCompraBorrador>((set) => ({
   lineas: [],
-  iniciar: () => set({ lineas: [] }),
+  proveedor: null,
+  iniciar: () => set({ lineas: [], proveedor: null }),
+  elegirProveedor: (proveedor) => set({ proveedor }),
   fijarCantidad: (producto, cantidad) => {
     if (!Number.isInteger(cantidad) || cantidad < 1 || cantidad > MAX_CANTIDAD_COMPRA) {
       return;
@@ -81,7 +91,7 @@ export const useCompraBorrador = create<EstadoCompraBorrador>((set) => ({
     set((estado) => ({
       lineas: estado.lineas.map((l) => (l.productoId === productoId ? { ...l, costo } : l)),
     })),
-  limpiar: () => set({ lineas: [] }),
+  limpiar: () => set({ lineas: [], proveedor: null }),
 }));
 
 export function totalBorrador(lineas: LineaCompraBorrador[]): number {

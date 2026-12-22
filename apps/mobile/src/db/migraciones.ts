@@ -4,7 +4,7 @@ import type { SQLiteDatabase } from 'expo-sqlite';
 import { crearPinHash, esPinHasheado } from '../utils/pin';
 import { generarUsuarioDesdeNombre, normalizarUsuario } from '../utils/usuario';
 
-export const DATABASE_VERSION = 12;
+export const DATABASE_VERSION = 13;
 
 async function existeTabla(db: SQLiteDatabase, tabla: string): Promise<boolean> {
   const fila = await db.getFirstAsync<{ n: number }>(
@@ -603,6 +603,96 @@ export async function asegurarEstructuraV12(db: SQLiteDatabase): Promise<void> {
   }
 }
 
+/**
+ * Estructura v13: pago mixto en compras (parte en efectivo y parte por
+ * transferencia) y agenda local de proveedores.
+ */
+export async function asegurarEstructuraV13(db: SQLiteDatabase): Promise<void> {
+  if (!(await existeTabla(db, 'compras'))) {
+    await asegurarEstructuraV12(db);
+  }
+
+  const definicion = await db.getFirstAsync<{ sql: string }>(
+    `SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'compras'`
+  );
+  await agregarColumnas(db, 'compras', [
+    ['monto_efectivo', 'REAL NOT NULL DEFAULT 0'],
+    ['monto_digital', 'REAL NOT NULL DEFAULT 0'],
+    ['proveedor_id', 'INTEGER'],
+    ['proveedor_nombre', 'TEXT'],
+  ]);
+
+  // Las compras anteriores al pago mixto solo registraban la forma simple.
+  await db.runAsync(
+    `UPDATE compras
+        SET monto_efectivo = CASE WHEN forma_pago = 'efectivo' THEN total ELSE 0 END,
+            monto_digital = CASE WHEN forma_pago = 'digital' THEN total ELSE 0 END
+      WHERE monto_efectivo = 0 AND monto_digital = 0
+        AND forma_pago IN ('efectivo', 'digital')`
+  );
+
+  if (
+    definicion?.sql &&
+    (!definicion.sql.includes("'mixto'") || !definicion.sql.includes('proveedor_nombre'))
+  ) {
+    await db.execAsync(`PRAGMA foreign_keys = OFF`);
+    try {
+      await db.execAsync(`
+        CREATE TABLE compras_v13 (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          uuid TEXT NOT NULL UNIQUE,
+          empresa_id TEXT NOT NULL,
+          usuario_id INTEGER,
+          fecha TEXT NOT NULL,
+          forma_pago TEXT NOT NULL CHECK (forma_pago IN ('efectivo','digital','mixto')),
+          total REAL NOT NULL,
+          monto_efectivo REAL NOT NULL DEFAULT 0,
+          monto_digital REAL NOT NULL DEFAULT 0,
+          proveedor_id INTEGER,
+          proveedor_nombre TEXT,
+          version INTEGER NOT NULL DEFAULT 1,
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL,
+          deleted_at TEXT
+        );
+        INSERT INTO compras_v13
+          (id, uuid, empresa_id, usuario_id, fecha, forma_pago, total,
+           monto_efectivo, monto_digital, proveedor_id, proveedor_nombre,
+           version, created_at, updated_at, deleted_at)
+        SELECT id, uuid, empresa_id, usuario_id, fecha, forma_pago, total,
+               monto_efectivo, monto_digital, proveedor_id, proveedor_nombre,
+               version, created_at, updated_at, deleted_at
+        FROM compras;
+        DROP TABLE compras;
+        ALTER TABLE compras_v13 RENAME TO compras;
+        CREATE INDEX IF NOT EXISTS idx_compras_empresa_fecha ON compras(empresa_id, fecha);
+      `);
+    } finally {
+      await db.execAsync(`PRAGMA foreign_keys = ON`);
+    }
+  }
+
+  await db.execAsync(`
+    CREATE TABLE IF NOT EXISTS proveedores (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      uuid TEXT NOT NULL UNIQUE,
+      empresa_id TEXT NOT NULL,
+      nombre TEXT NOT NULL,
+      contacto TEXT,
+      telefono TEXT,
+      productos_frecuentes TEXT,
+      dias_reposicion INTEGER CHECK (dias_reposicion IS NULL OR (dias_reposicion >= 1 AND dias_reposicion <= 365)),
+      notas TEXT,
+      version INTEGER NOT NULL DEFAULT 1,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      deleted_at TEXT
+    );
+    CREATE INDEX IF NOT EXISTS idx_proveedores_empresa
+      ON proveedores(empresa_id, deleted_at);
+  `);
+}
+
 const CATEGORIAS_DEMO: ReadonlyArray<{ nombre: string; color: string }> = [
   { nombre: 'Bebidas', color: '#0EA5E9' },
   { nombre: 'Comida', color: '#F59E0B' },
@@ -904,6 +994,7 @@ export async function migrarBase(db: SQLiteDatabase) {
     await asegurarEstructuraV9(db);
     await asegurarEstructuraV10(db);
     await asegurarEstructuraV12(db);
+    await asegurarEstructuraV13(db);
     return;
   }
 
@@ -1019,6 +1110,7 @@ export async function migrarBase(db: SQLiteDatabase) {
     await asegurarEstructuraV9(db);
     await asegurarEstructuraV10(db);
     await asegurarEstructuraV12(db);
+    await asegurarEstructuraV13(db);
     await limpiarCatalogoDemo(db);
     await db.execAsync(`PRAGMA user_version = ${DATABASE_VERSION}`);
   }

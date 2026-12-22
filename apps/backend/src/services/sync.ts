@@ -923,11 +923,36 @@ async function aplicarCompra(
     throw new ApiError(422, 'TOTAL_INCONSISTENTE');
   }
 
+  const montoEfectivo =
+    data.formaPago === 'mixto'
+      ? redondear(data.montoEfectivo ?? 0)
+      : data.formaPago === 'efectivo'
+        ? redondear(data.total)
+        : 0;
+  const montoDigital =
+    data.formaPago === 'mixto'
+      ? redondear(data.montoDigital ?? 0)
+      : data.formaPago === 'digital'
+        ? redondear(data.total)
+        : 0;
+  const proveedorNombre = data.proveedorNombre?.trim() || null;
+
   await client.query(
     `insert into compras
-       (id, empresa_id, usuario_id, fecha, forma_pago, total)
-     values ($1, $2, $3, $4, $5, $6)`,
-    [data.id, empresaId, data.usuarioId, data.fecha, data.formaPago, data.total]
+       (id, empresa_id, usuario_id, fecha, forma_pago, total,
+        monto_efectivo, monto_digital, proveedor_nombre)
+     values ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+    [
+      data.id,
+      empresaId,
+      data.usuarioId,
+      data.fecha,
+      data.formaPago,
+      data.total,
+      montoEfectivo,
+      montoDigital,
+      proveedorNombre,
+    ]
   );
 
   for (const item of data.items) {

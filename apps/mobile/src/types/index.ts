@@ -173,7 +173,7 @@ export interface Gasto {
   deletedAt: string | null;
 }
 
-export type FormaPagoCompra = 'efectivo' | 'digital';
+export type FormaPagoCompra = 'efectivo' | 'digital' | 'mixto';
 
 export interface CompraItem {
   id: number;
@@ -194,9 +194,30 @@ export interface Compra {
   fecha: string;
   formaPago: FormaPagoCompra;
   total: number;
+  montoEfectivo: number;
+  montoDigital: number;
+  /** Id local del proveedor elegido; `null` cuando se eligió "Otro". */
+  proveedorId?: number | null;
+  /** Nombre del proveedor como foto del momento de la compra. */
+  proveedorNombre?: string | null;
   version: number;
   deletedAt: string | null;
   createdAt?: string;
   items: CompraItem[];
   usuarioNombre?: string;
+}
+
+export interface Proveedor {
+  id: number;
+  uuid: string;
+  nombre: string;
+  contacto: string | null;
+  telefono: string | null;
+  productosFrecuentes: string | null;
+  diasReposicion: number | null;
+  notas: string | null;
+  version?: number;
+  createdAt?: string;
+  updatedAt?: string;
+  deletedAt?: string | null;
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { limpiarCatalogoDemo } from './migraciones';
+import { asegurarEstructuraV13, limpiarCatalogoDemo } from './migraciones';
 
 interface CategoriaDemo {
   id: number;
@@ -167,5 +167,133 @@ describe('limpiarCatalogoDemo', () => {
     });
     await limpiarCatalogoDemo(conAjuste.db);
     expect(conAjuste.sentencias).toHaveLength(0);
+  });
+});
+
+function dbV13(opciones: { sqlTabla: string; columnas: string[] }) {
+  const ejecutados: string[] = [];
+  const actualizados: string[] = [];
+  const db = {
+    getFirstAsync: async (sql: string) => {
+      if (sql.includes('sqlite_master') && sql.includes('count(*)')) {
+        return { n: 1 };
+      }
+      if (sql.includes('sqlite_master') && sql.includes('SELECT sql')) {
+        return { sql: opciones.sqlTabla };
+      }
+      return null;
+    },
+    getAllAsync: async (sql: string) => {
+      if (sql.includes('PRAGMA table_info')) {
+        return opciones.columnas.map((name) => ({ name }));
+      }
+      return [];
+    },
+    execAsync: async (sql: string) => {
+      ejecutados.push(sql);
+    },
+    runAsync: async (sql: string) => {
+      actualizados.push(sql);
+      return { lastInsertRowId: 0, changes: 1 };
+    },
+  };
+  return { db: db as never, ejecutados, actualizados };
+}
+
+const SQL_COMPRAS_ANTIGUA = `CREATE TABLE compras (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  forma_pago TEXT NOT NULL CHECK (forma_pago IN ('efectivo','digital')),
+  total REAL NOT NULL
+)`;
+
+const SQL_COMPRAS_V13 = `CREATE TABLE compras (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  forma_pago TEXT NOT NULL CHECK (forma_pago IN ('efectivo','digital','mixto')),
+  total REAL NOT NULL,
+  monto_efectivo REAL NOT NULL DEFAULT 0,
+  monto_digital REAL NOT NULL DEFAULT 0,
+  proveedor_id INTEGER,
+  proveedor_nombre TEXT
+)`;
+
+const COLUMNAS_BASE = [
+  'id',
+  'uuid',
+  'empresa_id',
+  'usuario_id',
+  'fecha',
+  'forma_pago',
+  'total',
+  'version',
+  'created_at',
+  'updated_at',
+  'deleted_at',
+];
+
+describe('asegurarEstructuraV13', () => {
+  it('migra una tabla antigua: agrega columnas, reconstruye con mixto y crea proveedores', async () => {
+    const { db, ejecutados, actualizados } = dbV13({
+      sqlTabla: SQL_COMPRAS_ANTIGUA,
+      columnas: COLUMNAS_BASE,
+    });
+
+    await asegurarEstructuraV13(db);
+
+    const alter = ejecutados.find((sql) => sql.includes('ALTER TABLE "compras"')) ?? '';
+    expect(alter).toContain('monto_efectivo REAL NOT NULL DEFAULT 0');
+    expect(alter).toContain('monto_digital REAL NOT NULL DEFAULT 0');
+    expect(alter).toContain('proveedor_id INTEGER');
+    expect(alter).toContain('proveedor_nombre TEXT');
+
+    expect(actualizados.join('\n')).toContain("forma_pago IN ('efectivo', 'digital')");
+
+    const rebuild = ejecutados.find((sql) => sql.includes('CREATE TABLE compras_v13')) ?? '';
+    expect(rebuild).toContain("CHECK (forma_pago IN ('efectivo','digital','mixto'))");
+    expect(rebuild).toContain('proveedor_id INTEGER');
+    expect(rebuild).toContain('proveedor_nombre TEXT');
+    expect(rebuild).toContain(
+      'SELECT id, uuid, empresa_id, usuario_id, fecha, forma_pago, total,'
+    );
+    expect(rebuild).toContain('monto_efectivo, monto_digital, proveedor_id, proveedor_nombre');
+
+    const proveedores = ejecutados.find((sql) => sql.includes('CREATE TABLE IF NOT EXISTS proveedores')) ?? '';
+    expect(proveedores).toContain('CREATE INDEX IF NOT EXISTS idx_proveedores_empresa');
+  });
+
+  it('no reconstruye si la tabla ya tiene mixto y las columnas de proveedor', async () => {
+    const { db, ejecutados, actualizados } = dbV13({
+      sqlTabla: SQL_COMPRAS_V13,
+      columnas: [...COLUMNAS_BASE, 'monto_efectivo', 'monto_digital', 'proveedor_id', 'proveedor_nombre'],
+    });
+
+    await asegurarEstructuraV13(db);
+
+    expect(ejecutados.some((sql) => sql.includes('ALTER TABLE "compras"'))).toBe(false);
+    expect(ejecutados.some((sql) => sql.includes('CREATE TABLE compras_v13'))).toBe(false);
+    expect(actualizados.length).toBeGreaterThan(0);
+    expect(
+      ejecutados.some((sql) => sql.includes('CREATE TABLE IF NOT EXISTS proveedores'))
+    ).toBe(true);
+  });
+
+  it('reconstruye una base con mixto pero sin columnas de proveedor', async () => {
+    const sqlSinProveedor = SQL_COMPRAS_V13.replace('proveedor_id INTEGER,', '').replace(
+      'proveedor_nombre TEXT',
+      ''
+    );
+    const { db, ejecutados } = dbV13({
+      sqlTabla: sqlSinProveedor,
+      columnas: [...COLUMNAS_BASE, 'monto_efectivo', 'monto_digital'],
+    });
+
+    await asegurarEstructuraV13(db);
+
+    expect(
+      ejecutados.some((sql) => sql.includes('ADD COLUMN proveedor_id INTEGER'))
+    ).toBe(true);
+    expect(
+      ejecutados.some((sql) => sql.includes('ADD COLUMN proveedor_nombre TEXT'))
+    ).toBe(true);
+    expect(ejecutados.some((sql) => sql.includes('CREATE TABLE compras_v13'))).toBe(true);
   });
 });

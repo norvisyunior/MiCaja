@@ -180,9 +180,9 @@ export async function calcularDigitalLocal(db: SQLiteDatabase): Promise<number> 
       empresaId
     ),
     db.getFirstAsync<{ total: number }>(
-      `SELECT COALESCE(SUM(total), 0) AS total
+      `SELECT COALESCE(SUM(monto_digital), 0) AS total
        FROM compras
-       WHERE empresa_id = ? AND deleted_at IS NULL AND forma_pago = 'digital'`,
+       WHERE empresa_id = ? AND deleted_at IS NULL AND monto_digital > 0`,
       empresaId
     ),
   ]);
@@ -255,9 +255,9 @@ export async function calcularCapitalLocal(
         empresaId
       ),
       db.getFirstAsync<{ total: number }>(
-        `SELECT COALESCE(SUM(total), 0) AS total
+        `SELECT COALESCE(SUM(monto_digital), 0) AS total
          FROM compras
-         WHERE empresa_id = ? AND deleted_at IS NULL AND forma_pago = 'digital'`,
+         WHERE empresa_id = ? AND deleted_at IS NULL AND monto_digital > 0`,
         empresaId
       ),
       db.getAllAsync<{ formaPago: string; total: number }>(
@@ -424,9 +424,9 @@ export async function resumenDigitalPeriodo(
   );
 
   const compras = await db.getFirstAsync<{ total: number }>(
-    `SELECT COALESCE(SUM(total), 0) AS total
+    `SELECT COALESCE(SUM(monto_digital), 0) AS total
      FROM compras
-     WHERE empresa_id = ? AND deleted_at IS NULL AND forma_pago = 'digital'
+     WHERE empresa_id = ? AND deleted_at IS NULL AND monto_digital > 0
        AND fecha >= ? AND fecha < ?`,
     empresaId,
     desde,
@@ -555,11 +555,11 @@ export async function listarFlujosDigital(
        AND g.fecha >= ? AND g.fecha < ?
      UNION ALL
      SELECT 'compra:' || COALESCE(c.uuid, 'id:' || c.id) AS clave, 'compra' AS tipo,
-            c.total AS monto, 'Compra de mercancía' AS descripcion, c.fecha AS fecha,
+            c.monto_digital AS monto, 'Compra de mercancía' AS descripcion, c.fecha AS fecha,
             u.nombre AS usuario_nombre
      FROM compras c
      LEFT JOIN usuarios u ON u.id = c.usuario_id
-     WHERE c.empresa_id = ? AND c.deleted_at IS NULL AND c.forma_pago = 'digital'
+     WHERE c.empresa_id = ? AND c.deleted_at IS NULL AND c.monto_digital > 0
        AND c.fecha >= ? AND c.fecha < ?
      ORDER BY fecha DESC
      LIMIT ?`,
@@ -632,9 +632,9 @@ export async function evolucionCapital(
       empresaId
     ),
     db.getAllAsync<{ dia: string; total: number }>(
-      `SELECT date(fecha, 'localtime') AS dia, COALESCE(SUM(total), 0) AS total
+      `SELECT date(fecha, 'localtime') AS dia, COALESCE(SUM(monto_digital), 0) AS total
        FROM compras
-       WHERE empresa_id = ? AND deleted_at IS NULL AND forma_pago = 'digital'
+       WHERE empresa_id = ? AND deleted_at IS NULL AND monto_digital > 0
        GROUP BY dia`,
       empresaId
     ),

@@ -640,6 +640,9 @@ interface CompraSyncData {
   fecha: string;
   formaPago: string;
   total: number;
+  montoEfectivo?: number;
+  montoDigital?: number;
+  proveedorNombre?: string | null;
   version: number;
   deletedAt: string | null;
   items: Array<{
@@ -674,17 +677,28 @@ async function aplicarCompra(
 
   const contexto = await obtenerContextoLocal(db);
   const actualizado = cambio.updatedAt ?? ahoraIso();
+  const montoEfectivo =
+    data.montoEfectivo ??
+    (data.formaPago === 'efectivo' ? data.total : 0);
+  const montoDigital =
+    data.montoDigital ??
+    (data.formaPago === 'digital' ? data.total : 0);
+  const proveedorNombre = data.proveedorNombre?.trim() || null;
 
   await db.runAsync(
     `INSERT INTO compras
-       (uuid, empresa_id, usuario_id, fecha, forma_pago, total, version,
-        deleted_at, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       (uuid, empresa_id, usuario_id, fecha, forma_pago, total,
+        monto_efectivo, monto_digital, proveedor_nombre,
+        version, deleted_at, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(uuid) DO UPDATE SET
        usuario_id = excluded.usuario_id,
        fecha = excluded.fecha,
        forma_pago = excluded.forma_pago,
        total = excluded.total,
+       monto_efectivo = excluded.monto_efectivo,
+       monto_digital = excluded.monto_digital,
+       proveedor_nombre = excluded.proveedor_nombre,
        version = excluded.version,
        deleted_at = excluded.deleted_at,
        updated_at = excluded.updated_at`,
@@ -694,6 +708,9 @@ async function aplicarCompra(
     data.fecha,
     data.formaPago,
     data.total,
+    montoEfectivo,
+    montoDigital,
+    proveedorNombre,
     version,
     data.deletedAt ?? null,
     actualizado,

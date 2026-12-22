@@ -243,6 +243,9 @@ interface FilaCompraPull {
   fecha: Date;
   forma_pago: string;
   total: string;
+  monto_efectivo: string;
+  monto_digital: string;
+  proveedor_nombre: string | null;
   version: number;
   deleted_at: Date | null;
   updated_at: Date;
@@ -493,7 +496,8 @@ async function responderPull(req: Request, res: Response, soloLectura: boolean) 
       );
 
       const compras = await client.query<FilaCompraPull>(
-        `select id, usuario_id, fecha, forma_pago, total, version, deleted_at,
+        `select id, usuario_id, fecha, forma_pago, total,
+                monto_efectivo, monto_digital, proveedor_nombre, version, deleted_at,
                 updated_at, ${EXPRESION_UPDATED_EXACTO} as updated_at_exact
          from compras
          where empresa_id = $1
@@ -760,6 +764,9 @@ async function responderPull(req: Request, res: Response, soloLectura: boolean) 
             fecha: fila.fecha.toISOString(),
             formaPago: fila.forma_pago,
             total: Number(fila.total),
+            montoEfectivo: Number(fila.monto_efectivo),
+            montoDigital: Number(fila.monto_digital),
+            proveedorNombre: fila.proveedor_nombre ?? null,
             version: fila.version,
             deletedAt: fila.deleted_at?.toISOString() ?? null,
             items: (itemsPorCompra.get(fila.id) ?? []).map((item) => ({

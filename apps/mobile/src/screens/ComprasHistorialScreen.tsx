@@ -20,46 +20,23 @@ import {
   Hoja,
   ListaVacia,
   Pantalla,
-  Segmentado,
   Superficie,
   Tarjeta,
 } from '../components/UI';
 import { estilosCompras } from '../components/ComprasUI';
-import { fuentes, radius, spacing, typography } from '../theme';
 import {
-  claveDiaLocal,
-  finDiaISO,
-  formatearDinero,
-  formatoFechaHora,
-  inicioDiaISO,
-  inicioMesISO,
-  inicioSemanaISO,
-  rangoDiaLocalDesdeTexto,
-} from '../utils/fechas';
+  FiltroFechaCompras,
+  useFiltroFechaCompras,
+} from '../components/FiltroFechaCompras';
+import { fuentes, radius, spacing, typography } from '../theme';
+import { formatearDinero, formatoFechaHora } from '../utils/fechas';
 import {
   ETIQUETAS_FORMA_PAGO_COMPRA,
   MAX_MOTIVO_COMPRA,
   mensajeErrorCompra,
 } from '../utils/compra';
+import { filtrarPorRangoFecha } from '../utils/filtroFecha';
 import type { ParamListRaiz } from '../navigation';
-
-type FiltroFecha = 'todas' | 'hoy' | 'semana' | 'mes' | 'fecha';
-
-const FILTROS_FECHA: { id: FiltroFecha; etiqueta: string }[] = [
-  { id: 'todas', etiqueta: 'Todas' },
-  { id: 'hoy', etiqueta: 'Hoy' },
-  { id: 'semana', etiqueta: 'Semana' },
-  { id: 'mes', etiqueta: 'Mes' },
-  { id: 'fecha', etiqueta: 'Fecha' },
-];
-
-/** Da formato AAAA-MM-DD mientras se escriben solo dígitos. */
-function formatearFechaInput(texto: string): string {
-  const digitos = texto.replace(/\D/g, '').slice(0, 8);
-  if (digitos.length <= 4) return digitos;
-  if (digitos.length <= 6) return `${digitos.slice(0, 4)}-${digitos.slice(4)}`;
-  return `${digitos.slice(0, 4)}-${digitos.slice(4, 6)}-${digitos.slice(6)}`;
-}
 
 export default function ComprasHistorialScreen() {
   const db = useSQLiteContext();
@@ -72,9 +49,7 @@ export default function ComprasHistorialScreen() {
   const [compras, setCompras] = useState<Compra[]>([]);
   const [settings, setSettings] = useState<Settings | null>(null);
   const [cargando, setCargando] = useState(true);
-  const [filtro, setFiltro] = useState<FiltroFecha>('todas');
-  const [fechaTexto, setFechaTexto] = useState(() => claveDiaLocal());
-  const [fechaAplicada, setFechaAplicada] = useState(() => claveDiaLocal());
+  const filtroFecha = useFiltroFechaCompras(mostrarAviso);
 
   const [anularHoja, setAnularHoja] = useState<Compra | null>(null);
   const [motivo, setMotivo] = useState('');
@@ -102,23 +77,10 @@ export default function ComprasHistorialScreen() {
   const simbolo = settings?.simboloMoneda ?? '$';
   const esAdmin = usuario?.rol === 'admin';
 
-  const rango = useMemo(() => {
-    if (filtro === 'todas') return null;
-    if (filtro === 'hoy') return { desde: inicioDiaISO(), hasta: finDiaISO() };
-    if (filtro === 'semana') return { desde: inicioSemanaISO(), hasta: finDiaISO() };
-    if (filtro === 'mes') return { desde: inicioMesISO(), hasta: finDiaISO() };
-    return rangoDiaLocalDesdeTexto(fechaAplicada);
-  }, [filtro, fechaAplicada]);
-
-  const comprasFiltradas = useMemo(() => {
-    if (!rango) return compras;
-    const desde = new Date(rango.desde).getTime();
-    const hasta = new Date(rango.hasta).getTime();
-    return compras.filter((compra) => {
-      const fecha = new Date(compra.fecha).getTime();
-      return fecha >= desde && fecha < hasta;
-    });
-  }, [compras, rango]);
+  const comprasFiltradas = useMemo(
+    () => filtrarPorRangoFecha(compras, filtroFecha.rango),
+    [compras, filtroFecha.rango]
+  );
 
   const totalFiltrado = useMemo(
     () =>
@@ -127,16 +89,6 @@ export default function ComprasHistorialScreen() {
         .reduce((suma, compra) => suma + compra.total, 0),
     [comprasFiltradas]
   );
-
-  function aplicarFecha() {
-    const fecha = rangoDiaLocalDesdeTexto(fechaTexto);
-    if (!fecha) {
-      mostrarAviso('Fecha inválida', 'Usa el formato AAAA-MM-DD con una fecha válida.');
-      return;
-    }
-    setFechaTexto(fecha.dia);
-    setFechaAplicada(fecha.dia);
-  }
 
   function abrirAnulacion(compra: Compra) {
     setMotivo('');
@@ -236,38 +188,7 @@ export default function ComprasHistorialScreen() {
           <EstadoCarga />
         ) : (
           <>
-            {compras.length > 0 ? (
-              <View style={styles.filtros}>
-                <Segmentado
-                  opciones={FILTROS_FECHA}
-                  valor={filtro}
-                  onCambio={setFiltro}
-                />
-                {filtro === 'fecha' ? (
-                  <View style={{ marginTop: spacing.sm }}>
-                    <Campo
-                      etiqueta="Fecha específica"
-                      valor={fechaTexto}
-                      onChange={(texto) => setFechaTexto(formatearFechaInput(texto))}
-                      placeholder="AAAA-MM-DD"
-                      icono="event"
-                      teclado="numeric"
-                      maxLength={10}
-                      onSubmitEditing={aplicarFecha}
-                      returnKeyType="done"
-                    />
-                    <Boton
-                      titulo="Aplicar fecha"
-                      icono="check"
-                      variante="secundario"
-                      tamanio="sm"
-                      onPress={aplicarFecha}
-                      estilo={{ marginTop: spacing.xs }}
-                    />
-                  </View>
-                ) : null}
-              </View>
-            ) : null}
+            {compras.length > 0 ? <FiltroFechaCompras control={filtroFecha} /> : null}
             <ScrollView
               style={{ flex: 1 }}
               contentContainerStyle={[
@@ -312,7 +233,13 @@ export default function ComprasHistorialScreen() {
                         style={[styles.compraIcono, { backgroundColor: colores.primarioSuave }]}
                       >
                         <MaterialIcons
-                          name={compra.formaPago === 'efectivo' ? 'payments' : 'credit-card'}
+                          name={
+                            compra.formaPago === 'efectivo'
+                              ? 'payments'
+                              : compra.formaPago === 'mixto'
+                                ? 'swap-horiz'
+                                : 'credit-card'
+                          }
                           size={20}
                           color={colores.primario}
                         />
@@ -370,6 +297,42 @@ export default function ComprasHistorialScreen() {
                         </View>
                       ))}
                     </View>
+
+                    {compra.formaPago === 'mixto' ? (
+                      <View
+                        style={[
+                          styles.desgloseMixto,
+                          {
+                            backgroundColor: colores.superficieSuave,
+                            borderColor: colores.borde,
+                          },
+                        ]}
+                      >
+                        <MaterialIcons name="swap-horiz" size={15} color={colores.primario} />
+                        <Text
+                          style={[styles.desgloseMixtoTexto, { color: colores.textoSuave }]}
+                        >
+                          {formatearDinero(compra.montoEfectivo, simbolo)} en efectivo +{' '}
+                          {formatearDinero(compra.montoDigital, simbolo)} por transferencia
+                        </Text>
+                      </View>
+                    ) : null}
+
+                    {compra.proveedorNombre ? (
+                      <View style={styles.proveedorFila}>
+                        <MaterialIcons
+                          name="local-shipping"
+                          size={14}
+                          color={colores.textoSuave}
+                        />
+                        <Text
+                          style={[styles.proveedorTexto, { color: colores.textoSuave }]}
+                          numberOfLines={1}
+                        >
+                          Proveedor: {compra.proveedorNombre}
+                        </Text>
+                      </View>
+                    ) : null}
 
                     <View style={styles.compraPie}>
                       <Text
@@ -450,14 +413,29 @@ export default function ComprasHistorialScreen() {
                 {anularHoja.items.length} producto(s) ·{' '}
                 {ETIQUETAS_FORMA_PAGO_COMPRA[anularHoja.formaPago] ?? anularHoja.formaPago}
               </Text>
+              {anularHoja.formaPago === 'mixto' ? (
+                <Text style={[styles.anularEtiqueta, { color: colores.textoSuave }]}>
+                  {formatearDinero(anularHoja.montoEfectivo, simbolo)} en efectivo +{' '}
+                  {formatearDinero(anularHoja.montoDigital, simbolo)} por transferencia
+                </Text>
+              ) : null}
+              {anularHoja.proveedorNombre ? (
+                <Text style={[styles.anularEtiqueta, { color: colores.textoSuave }]}>
+                  Proveedor: {anularHoja.proveedorNombre}
+                </Text>
+              ) : null}
             </View>
 
             <View style={[styles.alerta, { backgroundColor: colores.peligroSuave }]}>
               <MaterialIcons name="info-outline" size={17} color={colores.peligro} />
               <Text style={[styles.alertaTexto, { color: colores.peligro }]}>
                 Se descontará del inventario la cantidad comprada y se devolverá el dinero{' '}
-                {anularHoja.formaPago === 'efectivo' ? 'a la caja' : 'al saldo digital'}. Si el
-                stock ya no alcanza, no se podrá anular.
+                {anularHoja.formaPago === 'efectivo'
+                  ? 'a la caja'
+                  : anularHoja.formaPago === 'digital'
+                    ? 'al saldo digital'
+                    : 'a la caja (la parte en efectivo) y al saldo digital (la parte transferida)'}.
+                Si el stock ya no alcanza, no se podrá anular.
               </Text>
             </View>
 
@@ -500,7 +478,9 @@ export default function ComprasHistorialScreen() {
             ? `¿Anular la compra de ${formatearDinero(
                 anularHoja.total,
                 simbolo
-              )}? Se revertirán el stock y el saldo del negocio.`
+              )}? Se revertirán el stock y ${
+                anularHoja.formaPago === 'mixto' ? 'los saldos usados' : 'el saldo usado'
+              }.`
             : ''
         }
         textoConfirmar="Anular"
@@ -511,10 +491,6 @@ export default function ComprasHistorialScreen() {
 }
 
 const styles = StyleSheet.create({
-  filtros: {
-    paddingHorizontal: spacing.md,
-    paddingTop: spacing.md,
-  },
   botonIcono: {
     width: 34,
     height: 34,
@@ -574,6 +550,34 @@ const styles = StyleSheet.create({
     fontSize: typography.cuerpoChico,
     fontFamily: fuentes.semibold,
     fontVariant: ['tabular-nums'],
+  },
+  desgloseMixto: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    borderWidth: 1,
+    borderRadius: radius.md,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: 6,
+    marginTop: spacing.sm,
+  },
+  desgloseMixtoTexto: {
+    flex: 1,
+    fontSize: 11,
+    fontFamily: fuentes.medium,
+    lineHeight: 15,
+    fontVariant: ['tabular-nums'],
+  },
+  proveedorFila: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    marginTop: spacing.sm,
+  },
+  proveedorTexto: {
+    flex: 1,
+    fontSize: 11,
+    fontFamily: fuentes.medium,
   },
 
   anularResumen: {

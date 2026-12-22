@@ -1,6 +1,7 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
 import type { Compra, CompraItem, FormaPagoCompra } from '../../types';
 import { pedirSyncAhora } from '../../sync/disparador';
+import { desglosePagoCompra } from '../../utils/compra';
 import { ahoraIso, nuevoUuid, obtenerContextoLocal } from '../contexto';
 import {
   encolarCompra,
@@ -30,6 +31,10 @@ export interface CompraNueva {
   fecha: string;
   formaPago: FormaPagoCompra;
   items: CompraItemNuevo[];
+  montoEfectivo?: number;
+  montoDigital?: number;
+  /** Id local del proveedor elegido; `null` o ausente registra "Otro". */
+  proveedorId?: number | null;
 }
 
 interface FilaCompra {
@@ -39,6 +44,10 @@ interface FilaCompra {
   fecha: string;
   forma_pago: string;
   total: number;
+  monto_efectivo?: number;
+  monto_digital?: number;
+  proveedor_id: number | null;
+  proveedor_nombre: string | null;
   version: number;
   created_at: string;
   updated_at: string;
@@ -67,6 +76,8 @@ interface FilaProductoCompra {
 }
 
 const CAMPOS_COMPRA = `c.id, c.uuid, c.usuario_id, c.fecha, c.forma_pago, c.total,
+                      c.monto_efectivo, c.monto_digital,
+                      c.proveedor_id, c.proveedor_nombre,
                       c.version, c.created_at, c.updated_at, c.deleted_at,
                       u.nombre AS usuario_nombre`;
 const CAMPOS_ITEM = `id, uuid, compra_id, producto_id, nombre, cantidad,
@@ -91,6 +102,12 @@ const A_COMPRA = (f: FilaCompra, items: CompraItem[]): Compra => ({
   fecha: f.fecha,
   formaPago: f.forma_pago as FormaPagoCompra,
   total: f.total,
+  montoEfectivo:
+    f.monto_efectivo ?? (f.forma_pago === 'efectivo' ? f.total : 0),
+  montoDigital:
+    f.monto_digital ?? (f.forma_pago === 'digital' ? f.total : 0),
+  proveedorId: f.proveedor_id ?? null,
+  proveedorNombre: f.proveedor_nombre ?? null,
   version: f.version,
   deletedAt: f.deleted_at,
   createdAt: f.created_at,
@@ -151,7 +168,11 @@ export async function crearCompra(
     const empresaId = contexto.empresaId;
     await exigirAdmin(db, empresaId, compra.usuarioId);
 
-    if (compra.formaPago !== 'efectivo' && compra.formaPago !== 'digital') {
+    if (
+      compra.formaPago !== 'efectivo' &&
+      compra.formaPago !== 'digital' &&
+      compra.formaPago !== 'mixto'
+    ) {
       throw new Error('FORMA_PAGO_INVALIDA');
     }
     const fecha = normalizarFecha(compra.fecha);
@@ -229,12 +250,42 @@ export async function crearCompra(
       throw new Error('MONTO_INVALIDO');
     }
 
-    if (compra.formaPago === 'efectivo') {
+    const desglose = desglosePagoCompra(
+      compra.formaPago,
+      total,
+      compra.montoEfectivo,
+      compra.montoDigital
+    );
+    if (!desglose) {
+      throw new Error(
+        compra.formaPago === 'mixto' ? 'MONTO_PAGO_INVALIDO' : 'FORMA_PAGO_INVALIDA'
+      );
+    }
+
+    if (desglose.efectivo > 0) {
       const efectivo = await calcularEfectivoLocal(db);
-      if (total > efectivo + EPSILON) throw new Error('SALDO_INSUFICIENTE');
-    } else {
+      if (desglose.efectivo > efectivo + EPSILON) throw new Error('SALDO_INSUFICIENTE');
+    }
+    if (desglose.digital > 0) {
       const digital = await calcularDigitalLocal(db);
-      if (total > digital + EPSILON) throw new Error('SALDO_INSUFICIENTE');
+      if (desglose.digital > digital + EPSILON) throw new Error('SALDO_INSUFICIENTE');
+    }
+
+    let proveedorId: number | null = null;
+    let proveedorNombre: string | null = null;
+    if (compra.proveedorId !== undefined && compra.proveedorId !== null) {
+      if (!Number.isInteger(compra.proveedorId) || compra.proveedorId <= 0) {
+        throw new Error('PROVEEDOR_INVALIDO');
+      }
+      const proveedor = await db.getFirstAsync<{ id: number; nombre: string }>(
+        `SELECT id, nombre FROM proveedores
+         WHERE empresa_id = ? AND id = ? AND deleted_at IS NULL`,
+        empresaId,
+        compra.proveedorId
+      );
+      if (!proveedor) throw new Error('PROVEEDOR_NO_ENCONTRADO');
+      proveedorId = proveedor.id;
+      proveedorNombre = proveedor.nombre;
     }
 
     const turnoId = await turnoAbiertoId(db, empresaId);
@@ -243,15 +294,20 @@ export async function crearCompra(
 
     const resCompra = await db.runAsync(
       `INSERT INTO compras
-         (uuid, empresa_id, usuario_id, fecha, forma_pago, total, version,
-          created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?)`,
+         (uuid, empresa_id, usuario_id, fecha, forma_pago, total,
+          monto_efectivo, monto_digital, proveedor_id, proveedor_nombre,
+          version, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`,
       compraUuid,
       empresaId,
       compra.usuarioId,
       fecha,
       compra.formaPago,
       total,
+      desglose.efectivo,
+      desglose.digital,
+      proveedorId,
+      proveedorNombre,
       ahora,
       ahora
     );
@@ -303,7 +359,7 @@ export async function crearCompra(
       });
     }
 
-    if (compra.formaPago === 'efectivo') {
+    if (desglose.efectivo > 0) {
       const resMov = await db.runAsync(
         `INSERT INTO movimientos_caja
            (uuid, empresa_id, turno_id, usuario_id, dispositivo_id, tipo, monto,
@@ -315,7 +371,7 @@ export async function crearCompra(
         turnoId,
         compra.usuarioId,
         contexto.deviceId,
-        total,
+        desglose.efectivo,
         compraUuid,
         fecha,
         ahora

@@ -689,9 +689,14 @@ export async function encolarCompra(
     fecha: string;
     forma_pago: string;
     total: number;
+    monto_efectivo: number | null;
+    monto_digital: number | null;
+    proveedor_nombre: string | null;
     usuario_uuid: string | null;
   }>(
-    `SELECT c.uuid, c.fecha, c.forma_pago, c.total, u.uuid AS usuario_uuid
+    `SELECT c.uuid, c.fecha, c.forma_pago, c.total,
+            c.monto_efectivo, c.monto_digital, c.proveedor_nombre,
+            u.uuid AS usuario_uuid
      FROM compras c
      LEFT JOIN usuarios u ON u.id = c.usuario_id
      WHERE c.id = ?`,
@@ -732,6 +737,11 @@ export async function encolarCompra(
       fecha: compra.fecha,
       formaPago: compra.forma_pago,
       total: compra.total,
+      montoEfectivo:
+        compra.monto_efectivo ?? (compra.forma_pago === 'efectivo' ? compra.total : 0),
+      montoDigital:
+        compra.monto_digital ?? (compra.forma_pago === 'digital' ? compra.total : 0),
+      proveedorNombre: compra.proveedor_nombre ?? null,
       items: items.map((item) => ({
         id: item.uuid,
         productoId: item.producto_uuid,

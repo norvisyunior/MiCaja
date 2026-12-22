@@ -20,6 +20,7 @@ import { useSesion } from '../store/sesion';
 import { useTema } from '../store/tema';
 import {
   Boton,
+  Campo,
   Encabezado,
   EstadoCarga,
   Exito,
@@ -29,19 +30,17 @@ import {
   Tarjeta,
   type NombreIcono,
 } from '../components/UI';
-import {
-  NotaCompras,
-  OpcionPago,
-  PasosCompra,
-  TarjetaSaldo,
-} from '../components/ComprasUI';
+import { OpcionPago, PasosCompra, TarjetaSaldo } from '../components/ComprasUI';
 import { fuentes, radius, spacing, typography } from '../theme';
 import { formatearDinero } from '../utils/fechas';
 import {
+  desglosePagoCompra,
   ETIQUETAS_FORMA_PAGO_COMPRA,
+  formatearMontoCompraInput,
   mensajeErrorCompra,
   parsearCantidadCompra,
   parsearCostoCompra,
+  parsearMontoCompra,
   redondearCompra,
   subtotalLineaCompra,
 } from '../utils/compra';
@@ -64,6 +63,12 @@ const METODOS: {
     icono: 'credit-card',
     titulo: 'Transferencia',
     descripcion: 'Paga con el saldo digital disponible.',
+  },
+  {
+    id: 'mixto',
+    icono: 'swap-horiz',
+    titulo: 'Mixto',
+    descripcion: 'Combina efectivo y transferencia en la misma compra.',
   },
 ];
 
@@ -148,6 +153,7 @@ export default function ComprasPagoScreen() {
   const mostrarAviso = useAvisos((s) => s.mostrar);
 
   const lineas = useCompraBorrador((s) => s.lineas);
+  const proveedor = useCompraBorrador((s) => s.proveedor);
   const limpiar = useCompraBorrador((s) => s.limpiar);
 
   const [settings, setSettings] = useState<Settings | null>(null);
@@ -155,10 +161,14 @@ export default function ComprasPagoScreen() {
   const [digital, setDigital] = useState(0);
   const [cargando, setCargando] = useState(true);
   const [formaPago, setFormaPago] = useState<FormaPagoCompra>('efectivo');
+  const [efectivoTexto, setEfectivoTexto] = useState('');
   const [guardando, setGuardando] = useState(false);
   const [resultado, setResultado] = useState<{
     total: number;
     formaPago: FormaPagoCompra;
+    montoEfectivo: number;
+    montoDigital: number;
+    proveedorNombre: string | null;
   } | null>(null);
 
   const aparicion = useRef(new Animated.Value(0)).current;
@@ -201,10 +211,39 @@ export default function ComprasPagoScreen() {
   const hayInvalidos = lineas.some(
     (linea) => subtotalLineaCompra(linea.cantidad, linea.costo) === null
   );
-  const saldo = formaPago === 'efectivo' ? efectivo : digital;
-  const saldoInsuficiente = total > saldo + 0.0001;
-  const montoEfectivo = formaPago === 'efectivo' ? total : 0;
-  const montoTransferencia = formaPago === 'digital' ? total : 0;
+  const saldo = formaPago === 'digital' ? digital : efectivo;
+  const saldoInsuficiente = formaPago !== 'mixto' && total > saldo + 0.0001;
+  const efectivoMixto = parsearMontoCompra(efectivoTexto);
+  const montoEfectivo =
+    formaPago === 'efectivo'
+      ? total
+      : formaPago === 'mixto'
+        ? redondearCompra(efectivoMixto ?? 0)
+        : 0;
+  const montoTransferencia =
+    formaPago === 'digital'
+      ? total
+      : formaPago === 'mixto'
+        ? redondearCompra(Math.max(0, total - (efectivoMixto ?? 0)))
+        : 0;
+  const mixtoInvalido =
+    formaPago === 'mixto' &&
+    total > 0 &&
+    (efectivoMixto === null || montoEfectivo <= 0 || montoTransferencia <= 0);
+  const efectivoInsuficiente =
+    formaPago === 'mixto' &&
+    !mixtoInvalido &&
+    montoEfectivo > efectivo + 0.0001;
+  const digitalInsuficiente =
+    formaPago === 'mixto' &&
+    !mixtoInvalido &&
+    montoTransferencia > digital + 0.0001;
+  const bloqueado =
+    hayInvalidos ||
+    total <= 0 ||
+    (formaPago === 'mixto'
+      ? mixtoInvalido || efectivoInsuficiente || digitalInsuficiente
+      : saldoInsuficiente);
 
   function volverAlHub() {
     navigation.popTo('Compras');
@@ -240,13 +279,58 @@ export default function ComprasPagoScreen() {
     const totalCompra = redondearCompra(
       items.reduce((suma, item) => suma + item.cantidad * item.costoUnitario, 0)
     );
-    const disponible = formaPago === 'efectivo' ? efectivo : digital;
-    if (totalCompra > disponible + 0.0001) {
-      mostrarAviso(
-        'Saldo insuficiente',
-        `El saldo disponible es ${formatearDinero(Math.max(0, disponible), simbolo)}.`
-      );
-      return;
+
+    let desglose: { efectivo: number; digital: number };
+    if (formaPago === 'mixto') {
+      const parteEfectivo = parsearMontoCompra(efectivoTexto);
+      const parteDigital =
+        parteEfectivo === null ? 0 : redondearCompra(totalCompra - parteEfectivo);
+      const calculado =
+        parteEfectivo === null
+          ? null
+          : desglosePagoCompra('mixto', totalCompra, parteEfectivo, parteDigital);
+      if (!calculado) {
+        const { titulo, mensaje } = mensajeErrorCompra('MONTO_PAGO_INVALIDO');
+        mostrarAviso(titulo, mensaje);
+        return;
+      }
+      if (calculado.efectivo > efectivo + 0.0001) {
+        mostrarAviso(
+          'Saldo insuficiente',
+          `El efectivo disponible es ${formatearDinero(
+            Math.max(0, efectivo),
+            simbolo
+          )} y la parte en efectivo es ${formatearDinero(calculado.efectivo, simbolo)}.`
+        );
+        return;
+      }
+      if (calculado.digital > digital + 0.0001) {
+        mostrarAviso(
+          'Saldo insuficiente',
+          `El saldo digital disponible es ${formatearDinero(
+            Math.max(0, digital),
+            simbolo
+          )} y la parte por transferencia es ${formatearDinero(calculado.digital, simbolo)}.`
+        );
+        return;
+      }
+      desglose = calculado;
+    } else {
+      const disponible = formaPago === 'efectivo' ? efectivo : digital;
+      if (totalCompra > disponible + 0.0001) {
+        mostrarAviso(
+          'Saldo insuficiente',
+          `El saldo disponible es ${formatearDinero(Math.max(0, disponible), simbolo)}.`
+        );
+        return;
+      }
+      const calculado = desglosePagoCompra(formaPago, totalCompra);
+      if (!calculado) {
+        const { titulo, mensaje } = mensajeErrorCompra('FORMA_PAGO_INVALIDA');
+        mostrarAviso(titulo, mensaje);
+        return;
+      }
+      desglose = calculado;
     }
 
     setGuardando(true);
@@ -255,15 +339,31 @@ export default function ComprasPagoScreen() {
         usuarioId: usuario?.id ?? 0,
         fecha: new Date().toISOString(),
         formaPago,
+        montoEfectivo: desglose.efectivo,
+        montoDigital: desglose.digital,
+        proveedorId: proveedor?.id ?? null,
         items,
       });
-      setResultado({ total: compra.total, formaPago });
+      setResultado({
+        total: compra.total,
+        formaPago,
+        montoEfectivo: compra.montoEfectivo,
+        montoDigital: compra.montoDigital,
+        proveedorNombre: compra.proveedorNombre ?? null,
+      });
+      setEfectivoTexto('');
       limpiar();
     } catch (e) {
       const codigo = e instanceof Error ? e.message : '';
       const { titulo, mensaje } = mensajeErrorCompra(codigo);
       mostrarAviso(titulo, mensaje);
-      if (codigo === 'SALDO_INSUFICIENTE' || codigo === 'PRODUCTO_INVALIDO') {
+      if (
+        codigo === 'SALDO_INSUFICIENTE' ||
+        codigo === 'PRODUCTO_INVALIDO' ||
+        codigo === 'MONTO_PAGO_INVALIDO' ||
+        codigo === 'PROVEEDOR_NO_ENCONTRADO' ||
+        codigo === 'PROVEEDOR_INVALIDO'
+      ) {
         void cargar();
       }
     } finally {
@@ -295,10 +395,33 @@ export default function ComprasPagoScreen() {
           >
             <Exito
               titulo="Compra registrada"
-              mensaje={`Se registró la compra por ${formatearDinero(
-                resultado.total,
-                simbolo
-              )} con ${ETIQUETAS_FORMA_PAGO_COMPRA[resultado.formaPago]}. El inventario y el saldo ya están actualizados.`}
+              mensaje={
+                resultado.formaPago === 'mixto'
+                  ? `Se registró la compra por ${formatearDinero(
+                      resultado.total,
+                      simbolo
+                    )} en pago mixto: ${formatearDinero(
+                      resultado.montoEfectivo,
+                      simbolo
+                    )} en efectivo y ${formatearDinero(
+                      resultado.montoDigital,
+                      simbolo
+                    )} por transferencia.${
+                      resultado.proveedorNombre
+                        ? ` Proveedor: ${resultado.proveedorNombre}.`
+                        : ''
+                    } El inventario y los saldos ya están actualizados.`
+                  : `Se registró la compra por ${formatearDinero(
+                      resultado.total,
+                      simbolo
+                    )} con ${
+                      ETIQUETAS_FORMA_PAGO_COMPRA[resultado.formaPago]
+                    }.${
+                      resultado.proveedorNombre
+                        ? ` Proveedor: ${resultado.proveedorNombre}.`
+                        : ''
+                    } El inventario y el saldo ya están actualizados.`
+              }
             >
               <View style={{ height: spacing.lg }} />
               <Boton
@@ -388,17 +511,44 @@ export default function ComprasPagoScreen() {
                   onPress={() => setFormaPago(metodo.id)}
                 />
               ))}
-              <OpcionPago
-                icono="swap-horiz"
-                titulo="Mixto"
-                descripcion="Combina efectivo y transferencia."
-                seleccionado={false}
-                deshabilitado
-                etiquetaExtra="Próximamente"
-                onPress={() => {}}
-              />
-              <NotaCompras texto="El pago mixto estará disponible próximamente. Por ahora puedes pagar con efectivo o transferencia." />
             </View>
+
+            {formaPago === 'mixto' ? (
+              <Tarjeta estilo={{ gap: spacing.xs }}>
+                <View style={styles.mixtoCabecera}>
+                  <View
+                    style={[styles.mixtoIcono, { backgroundColor: colores.primarioSuave }]}
+                  >
+                    <MaterialIcons name="swap-horiz" size={18} color={colores.primario} />
+                  </View>
+                  <View style={{ flex: 1, minWidth: 0 }}>
+                    <Text style={[styles.mixtoTitulo, { color: colores.texto }]}>
+                      Pago mixto
+                    </Text>
+                    <Text style={[styles.mixtoDesc, { color: colores.textoSuave }]}>
+                      Escribe la parte en efectivo; el resto se cobra por transferencia.
+                    </Text>
+                  </View>
+                </View>
+                <Campo
+                  etiqueta="Monto en efectivo"
+                  valor={efectivoTexto}
+                  onChange={(texto) => setEfectivoTexto(formatearMontoCompraInput(texto))}
+                  placeholder="0.00"
+                  icono="payments"
+                  teclado="decimal-pad"
+                  sufijo={simbolo}
+                />
+                <View style={styles.mixtoResumen}>
+                  <Text style={[styles.mixtoResumenEtiqueta, { color: colores.textoSuave }]}>
+                    Por transferencia
+                  </Text>
+                  <Text style={[styles.mixtoResumenValor, { color: colores.texto }]}>
+                    {formatearDinero(montoTransferencia, simbolo)}
+                  </Text>
+                </View>
+              </Tarjeta>
+            ) : null}
 
             <Tarjeta estilo={{ gap: 2 }}>
               <View style={styles.resumenCabecera}>
@@ -442,6 +592,39 @@ export default function ComprasPagoScreen() {
                   Hay productos con costo unitario inválido. Vuelve al detalle para corregirlos.
                 </Text>
               </View>
+            ) : formaPago === 'mixto' && mixtoInvalido ? (
+              <View style={[styles.alerta, { backgroundColor: colores.peligroSuave }]}>
+                <MaterialIcons name="error-outline" size={18} color={colores.peligro} />
+                <Text style={[styles.alertaTexto, { color: colores.peligro }]}>
+                  Monto mixto inválido. El efectivo debe ser mayor que cero y menor que el total
+                  para dejar una parte por transferencia.
+                </Text>
+              </View>
+            ) : formaPago === 'mixto' && efectivoInsuficiente && digitalInsuficiente ? (
+              <View style={[styles.alerta, { backgroundColor: colores.peligroSuave }]}>
+                <MaterialIcons name="error-outline" size={18} color={colores.peligro} />
+                <Text style={[styles.alertaTexto, { color: colores.peligro }]}>
+                  Saldo insuficiente en ambos métodos. Efectivo disponible:{' '}
+                  {formatearDinero(Math.max(0, efectivo), simbolo)}; transferencia disponible:{' '}
+                  {formatearDinero(Math.max(0, digital), simbolo)}.
+                </Text>
+              </View>
+            ) : formaPago === 'mixto' && efectivoInsuficiente ? (
+              <View style={[styles.alerta, { backgroundColor: colores.peligroSuave }]}>
+                <MaterialIcons name="error-outline" size={18} color={colores.peligro} />
+                <Text style={[styles.alertaTexto, { color: colores.peligro }]}>
+                  Efectivo insuficiente. Disponible:{' '}
+                  {formatearDinero(Math.max(0, efectivo), simbolo)}.
+                </Text>
+              </View>
+            ) : formaPago === 'mixto' && digitalInsuficiente ? (
+              <View style={[styles.alerta, { backgroundColor: colores.peligroSuave }]}>
+                <MaterialIcons name="error-outline" size={18} color={colores.peligro} />
+                <Text style={[styles.alertaTexto, { color: colores.peligro }]}>
+                  Transferencia insuficiente. Disponible:{' '}
+                  {formatearDinero(Math.max(0, digital), simbolo)}.
+                </Text>
+              </View>
             ) : saldoInsuficiente ? (
               <View style={[styles.alerta, { backgroundColor: colores.peligroSuave }]}>
                 <MaterialIcons name="error-outline" size={18} color={colores.peligro} />
@@ -457,11 +640,13 @@ export default function ComprasPagoScreen() {
               icono="check-circle-outline"
               tamanio="lg"
               cargando={guardando}
-              bloqueado={hayInvalidos || saldoInsuficiente || total <= 0}
+              bloqueado={bloqueado}
               onPress={() => void registrar()}
             />
             <Text style={[styles.nota, { color: colores.textoSuave }]}>
-              Se descontará el total del saldo seleccionado y se sumará al inventario.
+              {formaPago === 'mixto'
+                ? 'La parte en efectivo saldrá de la caja y la transferencia del saldo digital; el inventario se sumará al confirmar.'
+                : 'Se descontará el total del saldo seleccionado y se sumará al inventario.'}
             </Text>
           </ScrollView>
         </Animated.View>
@@ -483,6 +668,46 @@ const styles = StyleSheet.create({
     letterSpacing: 0.9,
     textTransform: 'uppercase',
     marginBottom: 1,
+  },
+  mixtoCabecera: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    marginBottom: spacing.xs,
+  },
+  mixtoIcono: {
+    width: 34,
+    height: 34,
+    borderRadius: radius.md,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  mixtoTitulo: {
+    fontSize: typography.cuerpoChico,
+    fontFamily: fuentes.semibold,
+    letterSpacing: -0.1,
+  },
+  mixtoDesc: {
+    fontSize: 11,
+    fontFamily: fuentes.regular,
+    lineHeight: 15,
+    marginTop: 1,
+  },
+  mixtoResumen: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+    paddingTop: spacing.xs,
+  },
+  mixtoResumenEtiqueta: {
+    fontSize: 12,
+    fontFamily: fuentes.regular,
+  },
+  mixtoResumenValor: {
+    fontSize: typography.cuerpoChico,
+    fontFamily: fuentes.semibold,
+    fontVariant: ['tabular-nums'],
   },
 
   resumenCabecera: {
