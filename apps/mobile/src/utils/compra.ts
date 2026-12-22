@@ -1,6 +1,7 @@
 import type { FormaPagoCompra } from '../types';
 
 export const MAX_MOTIVO_COMPRA = 200;
+export const MAX_CANTIDAD_COMPRA = 1_000_000;
 
 export const ETIQUETAS_FORMA_PAGO_COMPRA: Record<FormaPagoCompra, string> = {
   efectivo: 'Efectivo',
@@ -13,7 +14,9 @@ export function parsearCantidadCompra(valor: string | number): number | null {
   const limpio = String(valor).trim();
   if (!/^\d+$/.test(limpio)) return null;
   const numero = Number(limpio);
-  return Number.isSafeInteger(numero) && numero > 0 ? numero : null;
+  return Number.isSafeInteger(numero) && numero > 0 && numero <= MAX_CANTIDAD_COMPRA
+    ? numero
+    : null;
 }
 
 export function parsearCostoCompra(valor: string | number): number | null {

@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import type { Producto } from '../types';
-import { redondearCompra, subtotalLineaCompra } from '../utils/compra';
+import { MAX_CANTIDAD_COMPRA, redondearCompra, subtotalLineaCompra } from '../utils/compra';
 
 export interface LineaCompraBorrador {
   productoId: number;
@@ -15,7 +15,7 @@ export interface LineaCompraBorrador {
 interface EstadoCompraBorrador {
   lineas: LineaCompraBorrador[];
   iniciar: () => void;
-  agregar: (producto: Producto) => void;
+  fijarCantidad: (producto: Producto, cantidad: number) => void;
   quitar: (productoId: number) => void;
   aumentar: (productoId: number) => void;
   disminuir: (productoId: number) => void;
@@ -32,13 +32,16 @@ function costoInicial(producto: Producto): string {
 export const useCompraBorrador = create<EstadoCompraBorrador>((set) => ({
   lineas: [],
   iniciar: () => set({ lineas: [] }),
-  agregar: (producto) =>
+  fijarCantidad: (producto, cantidad) => {
+    if (!Number.isInteger(cantidad) || cantidad < 1 || cantidad > MAX_CANTIDAD_COMPRA) {
+      return;
+    }
     set((estado) => {
       const existente = estado.lineas.find((l) => l.productoId === producto.id);
       if (existente) {
         return {
           lineas: estado.lineas.map((l) =>
-            l.productoId === producto.id ? { ...l, cantidad: l.cantidad + 1 } : l
+            l.productoId === producto.id ? { ...l, cantidad } : l
           ),
         };
       }
@@ -51,18 +54,21 @@ export const useCompraBorrador = create<EstadoCompraBorrador>((set) => ({
             emoji: producto.emoji,
             stock: producto.stock,
             costoActual: producto.costo,
-            cantidad: 1,
+            cantidad,
             costo: costoInicial(producto),
           },
         ],
       };
-    }),
+    });
+  },
   quitar: (productoId) =>
     set((estado) => ({ lineas: estado.lineas.filter((l) => l.productoId !== productoId) })),
   aumentar: (productoId) =>
     set((estado) => ({
       lineas: estado.lineas.map((l) =>
-        l.productoId === productoId ? { ...l, cantidad: l.cantidad + 1 } : l
+        l.productoId === productoId
+          ? { ...l, cantidad: Math.min(MAX_CANTIDAD_COMPRA, l.cantidad + 1) }
+          : l
       ),
     })),
   disminuir: (productoId) =>

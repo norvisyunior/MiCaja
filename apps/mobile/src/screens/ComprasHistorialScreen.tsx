@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSQLiteContext } from 'expo-sqlite';
 import { useFocusEffect, useNavigation, type NavigationProp } from '@react-navigation/native';
@@ -20,18 +20,46 @@ import {
   Hoja,
   ListaVacia,
   Pantalla,
+  Segmentado,
   Superficie,
   Tarjeta,
 } from '../components/UI';
 import { estilosCompras } from '../components/ComprasUI';
 import { fuentes, radius, spacing, typography } from '../theme';
-import { formatearDinero, formatoFechaHora } from '../utils/fechas';
+import {
+  claveDiaLocal,
+  finDiaISO,
+  formatearDinero,
+  formatoFechaHora,
+  inicioDiaISO,
+  inicioMesISO,
+  inicioSemanaISO,
+  rangoDiaLocalDesdeTexto,
+} from '../utils/fechas';
 import {
   ETIQUETAS_FORMA_PAGO_COMPRA,
   MAX_MOTIVO_COMPRA,
   mensajeErrorCompra,
 } from '../utils/compra';
 import type { ParamListRaiz } from '../navigation';
+
+type FiltroFecha = 'todas' | 'hoy' | 'semana' | 'mes' | 'fecha';
+
+const FILTROS_FECHA: { id: FiltroFecha; etiqueta: string }[] = [
+  { id: 'todas', etiqueta: 'Todas' },
+  { id: 'hoy', etiqueta: 'Hoy' },
+  { id: 'semana', etiqueta: 'Semana' },
+  { id: 'mes', etiqueta: 'Mes' },
+  { id: 'fecha', etiqueta: 'Fecha' },
+];
+
+/** Da formato AAAA-MM-DD mientras se escriben solo dígitos. */
+function formatearFechaInput(texto: string): string {
+  const digitos = texto.replace(/\D/g, '').slice(0, 8);
+  if (digitos.length <= 4) return digitos;
+  if (digitos.length <= 6) return `${digitos.slice(0, 4)}-${digitos.slice(4)}`;
+  return `${digitos.slice(0, 4)}-${digitos.slice(4, 6)}-${digitos.slice(6)}`;
+}
 
 export default function ComprasHistorialScreen() {
   const db = useSQLiteContext();
@@ -44,6 +72,9 @@ export default function ComprasHistorialScreen() {
   const [compras, setCompras] = useState<Compra[]>([]);
   const [settings, setSettings] = useState<Settings | null>(null);
   const [cargando, setCargando] = useState(true);
+  const [filtro, setFiltro] = useState<FiltroFecha>('todas');
+  const [fechaTexto, setFechaTexto] = useState(() => claveDiaLocal());
+  const [fechaAplicada, setFechaAplicada] = useState(() => claveDiaLocal());
 
   const [anularHoja, setAnularHoja] = useState<Compra | null>(null);
   const [motivo, setMotivo] = useState('');
@@ -70,6 +101,42 @@ export default function ComprasHistorialScreen() {
 
   const simbolo = settings?.simboloMoneda ?? '$';
   const esAdmin = usuario?.rol === 'admin';
+
+  const rango = useMemo(() => {
+    if (filtro === 'todas') return null;
+    if (filtro === 'hoy') return { desde: inicioDiaISO(), hasta: finDiaISO() };
+    if (filtro === 'semana') return { desde: inicioSemanaISO(), hasta: finDiaISO() };
+    if (filtro === 'mes') return { desde: inicioMesISO(), hasta: finDiaISO() };
+    return rangoDiaLocalDesdeTexto(fechaAplicada);
+  }, [filtro, fechaAplicada]);
+
+  const comprasFiltradas = useMemo(() => {
+    if (!rango) return compras;
+    const desde = new Date(rango.desde).getTime();
+    const hasta = new Date(rango.hasta).getTime();
+    return compras.filter((compra) => {
+      const fecha = new Date(compra.fecha).getTime();
+      return fecha >= desde && fecha < hasta;
+    });
+  }, [compras, rango]);
+
+  const totalFiltrado = useMemo(
+    () =>
+      comprasFiltradas
+        .filter((compra) => compra.deletedAt === null)
+        .reduce((suma, compra) => suma + compra.total, 0),
+    [comprasFiltradas]
+  );
+
+  function aplicarFecha() {
+    const fecha = rangoDiaLocalDesdeTexto(fechaTexto);
+    if (!fecha) {
+      mostrarAviso('Fecha inválida', 'Usa el formato AAAA-MM-DD con una fecha válida.');
+      return;
+    }
+    setFechaTexto(fecha.dia);
+    setFechaAplicada(fecha.dia);
+  }
 
   function abrirAnulacion(compra: Compra) {
     setMotivo('');
@@ -145,7 +212,13 @@ export default function ComprasHistorialScreen() {
     <Pantalla>
       <Encabezado
         titulo="Historial de compras"
-        subtitulo="Consulta tus compras anteriores"
+        subtitulo={
+          compras.length === 0
+            ? 'Consulta tus compras anteriores'
+            : `${comprasFiltradas.length} ${
+                comprasFiltradas.length === 1 ? 'compra' : 'compras'
+              } · ${formatearDinero(totalFiltrado, simbolo)}`
+        }
         onAtras={() => navigation.goBack()}
         derecha={
           <Pressable
@@ -162,27 +235,73 @@ export default function ComprasHistorialScreen() {
         {cargando && !settings ? (
           <EstadoCarga />
         ) : (
-          <ScrollView
-            contentContainerStyle={estilosCompras.contenido}
-            showsVerticalScrollIndicator={false}
-          >
-            {compras.length === 0 ? (
-              <>
+          <>
+            {compras.length > 0 ? (
+              <View style={styles.filtros}>
+                <Segmentado
+                  opciones={FILTROS_FECHA}
+                  valor={filtro}
+                  onCambio={setFiltro}
+                />
+                {filtro === 'fecha' ? (
+                  <View style={{ marginTop: spacing.sm }}>
+                    <Campo
+                      etiqueta="Fecha específica"
+                      valor={fechaTexto}
+                      onChange={(texto) => setFechaTexto(formatearFechaInput(texto))}
+                      placeholder="AAAA-MM-DD"
+                      icono="event"
+                      teclado="numeric"
+                      maxLength={10}
+                      onSubmitEditing={aplicarFecha}
+                      returnKeyType="done"
+                    />
+                    <Boton
+                      titulo="Aplicar fecha"
+                      icono="check"
+                      variante="secundario"
+                      tamanio="sm"
+                      onPress={aplicarFecha}
+                      estilo={{ marginTop: spacing.xs }}
+                    />
+                  </View>
+                ) : null}
+              </View>
+            ) : null}
+            <ScrollView
+              style={{ flex: 1 }}
+              contentContainerStyle={[
+                estilosCompras.contenido,
+                compras.length > 0 && { paddingTop: spacing.sm },
+              ]}
+              showsVerticalScrollIndicator={false}
+              keyboardShouldPersistTaps="handled"
+            >
+              {compras.length === 0 ? (
+                <>
+                  <Tarjeta>
+                    <ListaVacia
+                      emoji="🧾"
+                      titulo="Sin compras registradas"
+                      subtitulo="Cuando registres una compra aparecerá aquí con su detalle."
+                    />
+                  </Tarjeta>
+                  <Boton
+                    titulo="Nueva compra"
+                    icono="add-shopping-cart"
+                    onPress={nuevaCompra}
+                  />
+                </>
+              ) : comprasFiltradas.length === 0 ? (
                 <Tarjeta>
                   <ListaVacia
-                    emoji="🧾"
-                    titulo="Sin compras registradas"
-                    subtitulo="Cuando registres una compra aparecerá aquí con su detalle."
+                    emoji="🔎"
+                    titulo="Sin compras en este período"
+                    subtitulo="Prueba con otro filtro o selecciona Todas."
                   />
                 </Tarjeta>
-                <Boton
-                  titulo="Nueva compra"
-                  icono="add-shopping-cart"
-                  onPress={nuevaCompra}
-                />
-              </>
-            ) : (
-              compras.map((compra) => {
+              ) : (
+                comprasFiltradas.map((compra) => {
                 const anulada = compra.deletedAt !== null;
                 const etiquetaPago =
                   ETIQUETAS_FORMA_PAGO_COMPRA[compra.formaPago] ?? compra.formaPago;
@@ -291,8 +410,9 @@ export default function ComprasHistorialScreen() {
                   </Tarjeta>
                 );
               })
-            )}
-          </ScrollView>
+              )}
+            </ScrollView>
+          </>
         )}
       </Superficie>
 
@@ -391,6 +511,10 @@ export default function ComprasHistorialScreen() {
 }
 
 const styles = StyleSheet.create({
+  filtros: {
+    paddingHorizontal: spacing.md,
+    paddingTop: spacing.md,
+  },
   botonIcono: {
     width: 34,
     height: 34,

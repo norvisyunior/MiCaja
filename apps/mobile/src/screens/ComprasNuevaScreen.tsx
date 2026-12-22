@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Animated,
+  Keyboard,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   View,
 } from 'react-native';
 import { useSQLiteContext } from 'expo-sqlite';
@@ -27,6 +29,7 @@ import {
   Chip,
   Encabezado,
   EstadoCarga,
+  Hoja,
   ListaVacia,
   Pantalla,
   Superficie,
@@ -34,24 +37,28 @@ import {
 import { PasosCompra } from '../components/ComprasUI';
 import { fuentes, radius, sombraTarjeta, spacing, typography } from '../theme';
 import { formatearDinero } from '../utils/fechas';
-import { subtotalLineaCompra } from '../utils/compra';
+import {
+  MAX_CANTIDAD_COMPRA,
+  parsearCantidadCompra,
+  subtotalLineaCompra,
+} from '../utils/compra';
 import type { ParamListRaiz } from '../navigation';
 
 function FilaProducto({
   producto,
   cantidad,
-  onAgregar,
+  onElegir,
 }: {
   producto: Producto;
   cantidad: number;
-  onAgregar: () => void;
+  onElegir: () => void;
 }) {
   const { colores } = useTema();
   const pulso = useRef(new Animated.Value(1)).current;
   const anterior = useRef(cantidad);
 
   useEffect(() => {
-    if (cantidad > anterior.current) {
+    if (cantidad > 0 && cantidad !== anterior.current) {
       pulso.setValue(0.55);
       Animated.spring(pulso, {
         toValue: 1,
@@ -64,14 +71,20 @@ function FilaProducto({
   }, [cantidad, pulso]);
 
   const sinStock = producto.stock <= 0;
+  const seleccionado = cantidad > 0;
 
   return (
-    <View
-      style={[
+    <Pressable
+      onPress={onElegir}
+      accessibilityRole="button"
+      accessibilityLabel={`Elegir cantidad de ${producto.nombre}`}
+      accessibilityHint="Abre el selector para escribir cuántas unidades comprar"
+      style={({ pressed }) => [
         styles.producto,
         {
           backgroundColor: colores.superficie,
-          borderColor: colores.borde,
+          borderColor: seleccionado ? colores.primario + '55' : colores.borde,
+          opacity: pressed ? 0.86 : 1,
           ...sombraTarjeta(colores),
         },
       ]}
@@ -102,7 +115,7 @@ function FilaProducto({
           </Text>
         </View>
       </View>
-      {cantidad > 0 ? (
+      {seleccionado ? (
         <Animated.View
           style={[
             styles.cantidadBadge,
@@ -117,23 +130,19 @@ function FilaProducto({
           </Text>
         </Animated.View>
       ) : null}
-      <Pressable
-        onPress={onAgregar}
-        accessibilityRole="button"
-        accessibilityLabel={`Agregar ${producto.nombre}`}
-        hitSlop={6}
-        style={({ pressed }) => [
+      <View
+        style={[
           styles.agregarBtn,
-          {
-            backgroundColor: colores.primario,
-            opacity: pressed ? 0.82 : 1,
-            transform: [{ scale: pressed ? 0.9 : 1 }],
-          },
+          { backgroundColor: seleccionado ? colores.primarioSuave : colores.primario },
         ]}
       >
-        <MaterialIcons name="add" size={20} color="#FFFFFF" />
-      </Pressable>
-    </View>
+        <MaterialIcons
+          name={seleccionado ? 'edit' : 'add'}
+          size={seleccionado ? 17 : 20}
+          color={seleccionado ? colores.primario : '#FFFFFF'}
+        />
+      </View>
+    </Pressable>
   );
 }
 
@@ -145,7 +154,8 @@ export default function ComprasNuevaScreen() {
   const mostrarAviso = useAvisos((s) => s.mostrar);
 
   const lineas = useCompraBorrador((s) => s.lineas);
-  const agregar = useCompraBorrador((s) => s.agregar);
+  const fijarCantidad = useCompraBorrador((s) => s.fijarCantidad);
+  const quitar = useCompraBorrador((s) => s.quitar);
 
   const [productos, setProductos] = useState<Producto[]>([]);
   const [categorias, setCategorias] = useState<Categoria[]>([]);
@@ -154,6 +164,8 @@ export default function ComprasNuevaScreen() {
   const [busqueda, setBusqueda] = useState('');
   const [categoriaSel, setCategoriaSel] = useState<number | 'todas'>('todas');
   const [expandido, setExpandido] = useState(false);
+  const [productoSelector, setProductoSelector] = useState<Producto | null>(null);
+  const [cantidadTexto, setCantidadTexto] = useState('1');
 
   const aparicion = useRef(new Animated.Value(0)).current;
   const expansion = useRef(new Animated.Value(0)).current;
@@ -224,6 +236,57 @@ export default function ComprasNuevaScreen() {
       return coincideTexto && coincideCategoria;
     });
   }, [productos, busqueda, categoriaSel]);
+
+  const cantidadActualSelector = productoSelector
+    ? (cantidades.get(productoSelector.id) ?? 0)
+    : 0;
+  const cantidadNumero = useMemo(
+    () => parsearCantidadCompra(cantidadTexto),
+    [cantidadTexto]
+  );
+  const cantidadValida = cantidadNumero !== null;
+  const cantidadInvalidaVisible = cantidadTexto.length > 0 && !cantidadValida;
+
+  function abrirSelector(producto: Producto) {
+    const actual = cantidades.get(producto.id) ?? 0;
+    setCantidadTexto(String(actual > 0 ? actual : 1));
+    setProductoSelector(producto);
+  }
+
+  function cerrarSelector() {
+    Keyboard.dismiss();
+    setProductoSelector(null);
+  }
+
+  function cambiarCantidad(texto: string) {
+    setCantidadTexto(texto.replace(/\D/g, '').slice(0, 7));
+  }
+
+  function ajustarCantidad(delta: number) {
+    const actual = cantidadNumero ?? 0;
+    const nueva = Math.min(
+      MAX_CANTIDAD_COMPRA,
+      Math.max(1, actual + delta)
+    );
+    setCantidadTexto(String(nueva));
+  }
+
+  function guardarCantidad() {
+    if (!productoSelector || cantidadNumero === null) return;
+    fijarCantidad(productoSelector, cantidadNumero);
+    cerrarSelector();
+  }
+
+  function quitarDelSelector() {
+    if (!productoSelector) return;
+    quitar(productoSelector.id);
+    cerrarSelector();
+  }
+
+  function abrirSelectorPorId(productoId: number) {
+    const producto = productos.find((p) => p.id === productoId);
+    if (producto) abrirSelector(producto);
+  }
 
   if (cargando && !settings) {
     return (
@@ -299,7 +362,7 @@ export default function ComprasNuevaScreen() {
                     key={producto.id}
                     producto={producto}
                     cantidad={cantidades.get(producto.id) ?? 0}
-                    onAgregar={() => agregar(producto)}
+                    onElegir={() => abrirSelector(producto)}
                   />
                 ))}
               </View>
@@ -408,6 +471,205 @@ export default function ComprasNuevaScreen() {
           />
         </View>
       </Superficie>
+
+      <Hoja
+        visible={productoSelector !== null}
+        onCerrar={cerrarSelector}
+        titulo="Elegir cantidad"
+        subtitulo={
+          productoSelector
+            ? `${productoSelector.nombre} · existencia ${productoSelector.stock}`
+            : undefined
+        }
+        pie={
+          productoSelector ? (
+            <View style={styles.selectorPie}>
+              {cantidadActualSelector > 0 ? (
+                <Boton
+                  titulo="Quitar"
+                  icono="delete-outline"
+                  variante="peligro"
+                  tamanio="lg"
+                  onPress={quitarDelSelector}
+                  estilo={{ flex: 1 }}
+                />
+              ) : null}
+              <Boton
+                titulo={cantidadActualSelector > 0 ? 'Guardar' : 'Agregar a la compra'}
+                icono={cantidadActualSelector > 0 ? 'check' : 'add-shopping-cart'}
+                tamanio="lg"
+                bloqueado={!cantidadValida}
+                onPress={guardarCantidad}
+                estilo={{ flex: cantidadActualSelector > 0 ? 1.35 : 1 }}
+              />
+            </View>
+          ) : null
+        }
+      >
+        {productoSelector ? (
+          <>
+            <View
+              style={[
+                styles.selectorProducto,
+                {
+                  backgroundColor: colores.superficie,
+                  borderColor: colores.borde,
+                },
+              ]}
+            >
+              <View
+                style={[styles.selectorEmoji, { backgroundColor: colores.superficieSuave }]}
+              >
+                <Text style={styles.selectorEmojiTexto}>
+                  {productoSelector.emoji || '📦'}
+                </Text>
+              </View>
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text
+                  style={[styles.selectorNombre, { color: colores.texto }]}
+                  numberOfLines={1}
+                >
+                  {productoSelector.nombre}
+                </Text>
+                <Text
+                  style={[styles.selectorMeta, { color: colores.textoSuave }]}
+                  numberOfLines={1}
+                >
+                  Existencia actual: {productoSelector.stock}
+                </Text>
+              </View>
+              {cantidadActualSelector > 0 ? (
+                <View
+                  style={[
+                    styles.selectorEnCompra,
+                    { backgroundColor: colores.primarioSuave },
+                  ]}
+                >
+                  <Text
+                    style={[styles.selectorEnCompraTexto, { color: colores.primario }]}
+                  >
+                    En compra ×{cantidadActualSelector}
+                  </Text>
+                </View>
+              ) : null}
+            </View>
+
+            <Text style={[styles.selectorEtiqueta, { color: colores.textoSuave }]}>
+              Cantidad a comprar
+            </Text>
+            <View
+              style={[
+                styles.selectorControl,
+                {
+                  backgroundColor: colores.superficie,
+                  borderColor: cantidadInvalidaVisible ? colores.peligro : colores.borde,
+                },
+              ]}
+            >
+              <Pressable
+                onPress={() => ajustarCantidad(-1)}
+                disabled={cantidadNumero !== null && cantidadNumero <= 1}
+                accessibilityRole="button"
+                accessibilityLabel="Disminuir cantidad"
+                hitSlop={4}
+                style={({ pressed }) => [
+                  styles.selectorPaso,
+                  {
+                    backgroundColor: colores.superficieSuave,
+                    opacity:
+                      cantidadNumero !== null && cantidadNumero <= 1
+                        ? 0.35
+                        : pressed
+                          ? 0.6
+                          : 1,
+                  },
+                ]}
+              >
+                <MaterialIcons name="remove" size={24} color={colores.texto} />
+              </Pressable>
+              <TextInput
+                value={cantidadTexto}
+                onChangeText={cambiarCantidad}
+                keyboardType="number-pad"
+                maxLength={7}
+                autoFocus
+                selectTextOnFocus
+                placeholder="0"
+                placeholderTextColor={colores.textoSuave}
+                accessibilityLabel="Cantidad"
+                underlineColorAndroid="transparent"
+                cursorColor={colores.primario}
+                selectionColor={colores.primario}
+                style={[styles.selectorInput, { color: colores.texto }]}
+              />
+              <Pressable
+                onPress={() => ajustarCantidad(1)}
+                disabled={cantidadNumero !== null && cantidadNumero >= MAX_CANTIDAD_COMPRA}
+                accessibilityRole="button"
+                accessibilityLabel="Aumentar cantidad"
+                hitSlop={4}
+                style={({ pressed }) => [
+                  styles.selectorPaso,
+                  {
+                    backgroundColor: colores.primarioSuave,
+                    opacity:
+                      cantidadNumero !== null && cantidadNumero >= MAX_CANTIDAD_COMPRA
+                        ? 0.35
+                        : pressed
+                          ? 0.6
+                          : 1,
+                  },
+                ]}
+              >
+                <MaterialIcons name="add" size={24} color={colores.primario} />
+              </Pressable>
+            </View>
+
+            {cantidadInvalidaVisible ? (
+              <Text style={[styles.selectorAyuda, { color: colores.peligro }]}>
+                Escribe una cantidad entera entre 1 y 1,000,000.
+              </Text>
+            ) : (
+              <Text style={[styles.selectorAyuda, { color: colores.textoSuave }]}>
+                Escribe la cantidad directamente o ajústala con − y +.
+              </Text>
+            )}
+
+            {cantidadNumero !== null ? (
+              <View
+                style={[styles.selectorResumen, { backgroundColor: colores.superficieSuave }]}
+              >
+                <View style={styles.selectorResumenFila}>
+                  <Text
+                    style={[styles.selectorResumenEtiqueta, { color: colores.textoSuave }]}
+                  >
+                    Unidades a comprar
+                  </Text>
+                  <Text style={[styles.selectorResumenValor, { color: colores.primario }]}>
+                    ×{cantidadNumero}
+                  </Text>
+                </View>
+                <View
+                  style={[
+                    styles.selectorResumenFila,
+                    styles.selectorResumenSeparador,
+                    { borderTopColor: colores.borde },
+                  ]}
+                >
+                  <Text
+                    style={[styles.selectorResumenEtiqueta, { color: colores.textoSuave }]}
+                  >
+                    Existencia después de la compra
+                  </Text>
+                  <Text style={[styles.selectorResumenValor, { color: colores.texto }]}>
+                    {productoSelector.stock + cantidadNumero}
+                  </Text>
+                </View>
+              </View>
+            ) : null}
+          </>
+        ) : null}
+      </Hoja>
     </Pantalla>
   );
 }
@@ -543,6 +805,112 @@ const styles = StyleSheet.create({
     minWidth: 74,
     textAlign: 'right',
     fontSize: 11,
+    fontFamily: fuentes.semibold,
+    fontVariant: ['tabular-nums'],
+  },
+
+  selectorPie: {
+    flexDirection: 'row',
+    gap: spacing.sm,
+  },
+  selectorProducto: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm + 2,
+    borderWidth: 1,
+    borderRadius: radius.tarjeta,
+    padding: spacing.sm + 2,
+    marginBottom: spacing.lg,
+  },
+  selectorEmoji: {
+    width: 52,
+    height: 52,
+    borderRadius: radius.md,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  selectorEmojiTexto: { fontSize: 26 },
+  selectorNombre: {
+    fontSize: typography.cuerpo,
+    fontFamily: fuentes.semibold,
+    letterSpacing: -0.1,
+  },
+  selectorMeta: {
+    fontSize: 12,
+    fontFamily: fuentes.medium,
+    marginTop: 2,
+  },
+  selectorEnCompra: {
+    paddingHorizontal: 9,
+    paddingVertical: 5,
+    borderRadius: radius.full,
+  },
+  selectorEnCompraTexto: {
+    fontSize: 10,
+    fontFamily: fuentes.semibold,
+    fontVariant: ['tabular-nums'],
+  },
+  selectorEtiqueta: {
+    fontSize: 11,
+    fontFamily: fuentes.semibold,
+    letterSpacing: 0.7,
+    textTransform: 'uppercase',
+    marginBottom: spacing.xs + 2,
+  },
+  selectorControl: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    borderWidth: 1,
+    borderRadius: radius.xl,
+    padding: 6,
+  },
+  selectorPaso: {
+    width: 52,
+    height: 52,
+    borderRadius: radius.full,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  selectorInput: {
+    flex: 1,
+    height: 56,
+    padding: 0,
+    textAlign: 'center',
+    fontSize: 30,
+    fontFamily: fuentes.display,
+    fontVariant: ['tabular-nums'],
+  },
+  selectorAyuda: {
+    fontSize: 12,
+    fontFamily: fuentes.regular,
+    lineHeight: 17,
+    marginTop: spacing.sm,
+  },
+  selectorResumen: {
+    borderRadius: radius.tarjeta,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm + 2,
+    gap: spacing.xs + 2,
+    marginTop: spacing.md,
+  },
+  selectorResumenFila: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+  },
+  selectorResumenSeparador: {
+    borderTopWidth: 1,
+    paddingTop: spacing.xs + 2,
+  },
+  selectorResumenEtiqueta: {
+    flex: 1,
+    fontSize: typography.cuerpoChico,
+    fontFamily: fuentes.medium,
+  },
+  selectorResumenValor: {
+    fontSize: typography.cuerpoChico,
     fontFamily: fuentes.semibold,
     fontVariant: ['tabular-nums'],
   },

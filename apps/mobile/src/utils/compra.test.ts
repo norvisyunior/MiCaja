@@ -22,6 +22,11 @@ describe('parsearCantidadCompra', () => {
     expect(parsearCantidadCompra('abc')).toBeNull();
     expect(parsearCantidadCompra('')).toBeNull();
   });
+
+  it('acepta hasta el máximo permitido por producto', () => {
+    expect(parsearCantidadCompra(1_000_000)).toBe(1_000_000);
+    expect(parsearCantidadCompra('1000001')).toBeNull();
+  });
 });
 
 describe('parsearCostoCompra', () => {
