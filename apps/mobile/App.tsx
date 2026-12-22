@@ -1,5 +1,5 @@
 ﻿import { Component, useEffect, useRef, useState, type ReactNode } from 'react';
-import { Animated, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Animated, Modal, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SQLiteProvider, useSQLiteContext, type SQLiteDatabase } from 'expo-sqlite';
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { StatusBar } from 'expo-status-bar';
@@ -20,6 +20,7 @@ import { useTema } from './src/store/tema';
 import LoginScreen from './src/screens/LoginScreen';
 import SetupScreen from './src/screens/SetupScreen';
 import BienvenidaScreen from './src/screens/BienvenidaScreen';
+import TerminosScreen from './src/screens/TerminosScreen';
 import RegistroScreen from './src/screens/RegistroScreen';
 import ActivacionScreen from './src/screens/ActivacionScreen';
 import TrabajadorSetupScreen from './src/screens/TrabajadorSetupScreen';
@@ -115,11 +116,32 @@ function AvisoSinConexion() {
   );
 }
 
+function mensajeDeError(error: Error): string {
+  const mensaje = error?.message ?? '';
+  if (
+    Platform.OS === 'web' &&
+    /Invalid VFS state|createSyncAccessHandle|Access Handles cannot be created|NoModificationAllowedError|navigator\.storage|AccessHandlePoolVFS/i.test(
+      mensaje
+    )
+  ) {
+    return 'No se pudo abrir la base de datos. Si MiCaja ya está abierta en otra pestaña, ciérrala y vuelve a intentar. En el teléfono, usa una dirección segura (HTTPS) o la app instalada.';
+  }
+  return mensaje || 'Ocurrió un error inesperado.';
+}
+
 class LimiteErrores extends Component<{ children: ReactNode }, { error: Error | null }> {
   state = { error: null as Error | null };
 
   static getDerivedStateFromError(error: Error) {
     return { error };
+  }
+
+  reintentar() {
+    if (Platform.OS === 'web' && typeof window !== 'undefined') {
+      window.location.reload();
+      return;
+    }
+    this.setState({ error: null });
   }
 
   render() {
@@ -128,11 +150,9 @@ class LimiteErrores extends Component<{ children: ReactNode }, { error: Error | 
         <View style={styles.errorContenedor}>
           <Text style={styles.errorEmoji}>⚠️</Text>
           <Text style={styles.errorTitulo}>Algo salió mal</Text>
-          <Text style={styles.errorDetalle}>
-            {this.state.error.message || 'Ocurrió un error inesperado.'}
-          </Text>
+          <Text style={styles.errorDetalle}>{mensajeDeError(this.state.error)}</Text>
           <Pressable
-            onPress={() => this.setState({ error: null })}
+            onPress={() => this.reintentar()}
             style={({ pressed }) => [styles.errorBoton, pressed && { opacity: 0.8 }]}
           >
             <Text style={styles.errorBotonTexto}>Reintentar</Text>
@@ -148,7 +168,14 @@ function Contenido() {
   const db = useSQLiteContext();
   const usuario = useSesion((s) => s.usuario);
   const [estado, setEstado] = useState<
-    'cargando' | 'bienvenida' | 'setup' | 'trabajador' | 'login' | 'registro' | 'activacion'
+    | 'cargando'
+    | 'bienvenida'
+    | 'terminos'
+    | 'setup'
+    | 'trabajador'
+    | 'login'
+    | 'registro'
+    | 'activacion'
   >('cargando');
 
   useSyncAutomatico(db, Boolean(usuario));
@@ -184,9 +211,14 @@ function Contenido() {
   if (estado === 'cargando') return <Splash />;
   if (estado === 'bienvenida') {
     return (
-      <BienvenidaScreen
-        onIniciarSesion={() => setEstado('login')}
-        onCrearCuenta={() => setEstado('registro')}
+      <BienvenidaScreen onCrearCuenta={() => setEstado('terminos')} />
+    );
+  }
+  if (estado === 'terminos') {
+    return (
+      <TerminosScreen
+        onAtras={() => setEstado('bienvenida')}
+        onAceptar={() => setEstado('registro')}
       />
     );
   }
@@ -200,6 +232,7 @@ function Contenido() {
     return (
       <RegistroScreen
         onAtras={() => setEstado('bienvenida')}
+        onIniciarSesion={() => setEstado('login')}
         onConfigurarLocal={() => setEstado('setup')}
       />
     );

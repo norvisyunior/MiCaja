@@ -189,6 +189,29 @@ export async function cerrarTurno(
   return resultado;
 }
 
+export async function listarTurnosCerradosPorRango(
+  db: SQLiteDatabase,
+  desdeISO: string,
+  hastaISO: string,
+  limite = 200
+): Promise<TurnoCaja[]> {
+  const contexto = await obtenerContextoLocal(db);
+  const filas = await db.getAllAsync<FilaTurno>(
+    `SELECT * FROM turnos_caja
+      WHERE empresa_id = ?
+        AND estado = 'cerrado'
+        AND COALESCE(cierre, apertura) >= ?
+        AND COALESCE(cierre, apertura) < ?
+      ORDER BY COALESCE(cierre, apertura) DESC
+      LIMIT ?`,
+    contexto.empresaId,
+    desdeISO,
+    hastaISO,
+    limite
+  );
+  return filas.map(A_TURNO);
+}
+
 export async function listarTurnos(
   db: SQLiteDatabase,
   limite = 50

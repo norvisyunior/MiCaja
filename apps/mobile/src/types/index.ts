@@ -130,7 +130,7 @@ export const CATEGORIAS_GASTO: readonly CategoriaGasto[] = [
   'otros',
 ];
 
-export type TipoMovimientoCaja = 'entrada' | 'retiro' | 'gasto' | 'otra_salida';
+export type TipoMovimientoCaja = 'entrada' | 'retiro' | 'gasto' | 'otra_salida' | 'compra';
 
 export interface MovimientoCaja {
   id: number;
@@ -141,6 +141,7 @@ export interface MovimientoCaja {
   monto: number;
   descripcion: string;
   gastoId: number | null;
+  compraId: string | null;
   version: number;
   deletedAt: string | null;
 }
@@ -170,4 +171,32 @@ export interface Gasto {
   movimientoCajaId: number | null;
   version: number;
   deletedAt: string | null;
+}
+
+export type FormaPagoCompra = 'efectivo' | 'digital';
+
+export interface CompraItem {
+  id: number;
+  uuid: string;
+  compraId: number;
+  productoId: number | null;
+  nombre: string;
+  cantidad: number;
+  costoUnitario: number;
+  costoAnterior: number | null;
+  subtotal: number;
+}
+
+export interface Compra {
+  id: number;
+  uuid: string;
+  usuarioId: number | null;
+  fecha: string;
+  formaPago: FormaPagoCompra;
+  total: number;
+  version: number;
+  deletedAt: string | null;
+  createdAt?: string;
+  items: CompraItem[];
+  usuarioNombre?: string;
 }

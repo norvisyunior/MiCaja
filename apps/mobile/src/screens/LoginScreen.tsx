@@ -412,6 +412,18 @@ export default function LoginScreen({ onActivar }: { onActivar?: () => void }) {
       return;
     }
 
+    if (
+      resultadoLocal &&
+      (resultadoLocal.motivo === 'pin' ||
+        resultadoLocal.motivo === 'bloqueado' ||
+        resultadoLocal.motivo === 'inactivo')
+    ) {
+      setMensajeError(mensajeErrorLocal(resultadoLocal));
+      setActivacionRequerida(false);
+      if (resultadoLocal.motivo === 'pin') setPin('');
+      return;
+    }
+
     const aviso = mensajeErrorLoginGlobal(error);
     setMensajeError(aviso.mensaje);
     setActivacionRequerida(aviso.requiereActivacion);
@@ -457,6 +469,11 @@ export default function LoginScreen({ onActivar }: { onActivar?: () => void }) {
         }
 
         resultadoLocal = resultado;
+        if (resultado.motivo === 'bloqueado') {
+          setMensajeError(mensajeErrorLocal(resultado));
+          setVerificando(false);
+          return;
+        }
       } catch {}
     }
 

@@ -230,10 +230,34 @@ interface FilaMovimientoCajaPull {
   monto: string;
   descripcion: string;
   gasto_id: string | null;
+  compra_id: string | null;
   version: number;
   deleted_at: Date | null;
   updated_at: Date;
   updated_at_exact: string;
+}
+
+interface FilaCompraPull {
+  id: string;
+  usuario_id: string;
+  fecha: Date;
+  forma_pago: string;
+  total: string;
+  version: number;
+  deleted_at: Date | null;
+  updated_at: Date;
+  updated_at_exact: string;
+}
+
+interface FilaCompraItemPull {
+  id: string;
+  compra_id: string;
+  producto_id: string;
+  nombre: string;
+  cantidad: number;
+  costo_unitario: string;
+  costo_anterior: string | null;
+  subtotal: string;
 }
 
 interface FilaConteoInventarioPull {
@@ -468,9 +492,26 @@ async function responderPull(req: Request, res: Response, soloLectura: boolean) 
         ]
       );
 
+      const compras = await client.query<FilaCompraPull>(
+        `select id, usuario_id, fecha, forma_pago, total, version, deleted_at,
+                updated_at, ${EXPRESION_UPDATED_EXACTO} as updated_at_exact
+         from compras
+         where empresa_id = $1
+           and (updated_at > $2::timestamptz
+                or (updated_at = $2::timestamptz and id::text > $3))
+         order by updated_at asc, id::text asc
+         limit $4`,
+        [
+          dispositivo.empresaId,
+          desdeTabla('compras').s,
+          desdeTabla('compras').id,
+          limite + 1,
+        ]
+      );
+
       const movimientosCaja = await client.query<FilaMovimientoCajaPull>(
         `select id, turno_id, usuario_id, tipo, monto, descripcion, gasto_id,
-                version, deleted_at, updated_at,
+                compra_id, version, deleted_at, updated_at,
                 ${EXPRESION_UPDATED_EXACTO} as updated_at_exact
          from movimientos_caja
          where empresa_id = $1
@@ -585,6 +626,7 @@ async function responderPull(req: Request, res: Response, soloLectura: boolean) 
       const pagUsuarios = paginar(usuarios.rows, (fila) => fila.id);
       const pagSettings = paginar(settings.rows, (fila) => fila.clave);
       const pagGastos = paginar(gastos.rows, (fila) => fila.id);
+      const pagCompras = paginar(compras.rows, (fila) => fila.id);
       const pagMovimientosCaja = paginar(movimientosCaja.rows, (fila) => fila.id);
       const pagConteosInventario = paginar(conteosInventario.rows, (fila) => fila.id);
       const pagTurnos = paginar(turnos.rows, (fila) => fila.id);
@@ -607,6 +649,25 @@ async function responderPull(req: Request, res: Response, soloLectura: boolean) 
         const lista = itemsPorVenta.get(item.venta_id) ?? [];
         lista.push(item);
         itemsPorVenta.set(item.venta_id, lista);
+      }
+
+      const comprasVisibles = pagCompras.visibles as FilaCompraPull[];
+      const compraItems = comprasVisibles.length
+        ? await client.query<FilaCompraItemPull>(
+            `select id, compra_id, producto_id, nombre, cantidad, costo_unitario,
+                    costo_anterior, subtotal
+             from compra_items
+             where empresa_id = $1 and compra_id = any($2::uuid[])
+             order by created_at asc, id asc`,
+            [dispositivo.empresaId, comprasVisibles.map((fila) => fila.id)]
+          )
+        : { rows: [] as FilaCompraItemPull[] };
+
+      const itemsPorCompra = new Map<string, FilaCompraItemPull[]>();
+      for (const item of compraItems.rows) {
+        const lista = itemsPorCompra.get(item.compra_id) ?? [];
+        lista.push(item);
+        itemsPorCompra.set(item.compra_id, lista);
       }
 
       const cambios = [
@@ -688,6 +749,31 @@ async function responderPull(req: Request, res: Response, soloLectura: boolean) 
             deletedAt: fila.deleted_at?.toISOString() ?? null,
           },
         })),
+        ...comprasVisibles.map((fila) => ({
+          tipo: 'compra',
+          id: fila.id,
+          version: fila.version,
+          updatedAt: fila.updated_at.toISOString(),
+          data: {
+            id: fila.id,
+            usuarioId: fila.usuario_id,
+            fecha: fila.fecha.toISOString(),
+            formaPago: fila.forma_pago,
+            total: Number(fila.total),
+            version: fila.version,
+            deletedAt: fila.deleted_at?.toISOString() ?? null,
+            items: (itemsPorCompra.get(fila.id) ?? []).map((item) => ({
+              id: item.id,
+              productoId: item.producto_id,
+              nombre: item.nombre,
+              cantidad: Number(item.cantidad),
+              costoUnitario: Number(item.costo_unitario),
+              costoAnterior:
+                item.costo_anterior === null ? null : Number(item.costo_anterior),
+              subtotal: Number(item.subtotal),
+            })),
+          },
+        })),
         ...pagMovimientosCaja.visibles.map((fila) => ({
           tipo: 'movimiento_caja',
           id: fila.id,
@@ -701,6 +787,7 @@ async function responderPull(req: Request, res: Response, soloLectura: boolean) 
             monto: Number(fila.monto),
             descripcion: fila.descripcion,
             gastoId: fila.gasto_id,
+            compraId: fila.compra_id,
             version: fila.version,
             deletedAt: fila.deleted_at?.toISOString() ?? null,
           },
@@ -788,6 +875,7 @@ async function responderPull(req: Request, res: Response, soloLectura: boolean) 
         ['usuarios', pagUsuarios],
         ['settings', pagSettings],
         ['gastos', pagGastos],
+        ['compras', pagCompras],
         ['movimientos_caja', pagMovimientosCaja],
         ['conteos_inventario', pagConteosInventario],
         ['turnos', pagTurnos],

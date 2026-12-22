@@ -102,6 +102,7 @@ describe('nombreMovimiento', () => {
     expect(nombreMovimiento('retiro')).toBe('Extracción de efectivo');
     expect(nombreMovimiento('otra_salida')).toBe('Otra salida de efectivo');
     expect(nombreMovimiento('gasto')).toBe('Gasto operativo');
+    expect(nombreMovimiento('compra')).toBe('Compra de mercancía');
   });
 });
 

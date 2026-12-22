@@ -61,6 +61,7 @@ function iconoFlujo(tipo: string): NombreIcono {
   if (tipo === 'entrada') return 'arrow-downward';
   if (tipo === 'retiro') return 'arrow-upward';
   if (tipo === 'gasto') return 'receipt-long';
+  if (tipo === 'compra') return 'shopping-bag';
   return 'remove-circle-outline';
 }
 
@@ -342,6 +343,7 @@ export default function CapitalDetalleScreen() {
                 <FilaResumen etiqueta="Inyecciones de capital" valor={`+ ${formatearDinero(efectivo.inyecciones, simbolo)}`} colores={colores} tono="positivo" />
                 <FilaResumen etiqueta="Extracciones de capital" valor={`− ${formatearDinero(efectivo.extracciones, simbolo)}`} colores={colores} />
                 <FilaResumen etiqueta="Gastos desde caja" valor={`− ${formatearDinero(efectivo.gastosCaja, simbolo)}`} colores={colores} />
+                <FilaResumen etiqueta="Compras pagadas en efectivo" valor={`− ${formatearDinero(efectivo.comprasCaja, simbolo)}`} colores={colores} />
                 <FilaResumen etiqueta="Otras salidas" valor={`− ${formatearDinero(efectivo.otrasSalidas, simbolo)}`} colores={colores} />
                 <FilaResumen
                   etiqueta="Flujo neto del período"
@@ -350,6 +352,7 @@ export default function CapitalDetalleScreen() {
                       efectivo.inyecciones -
                       efectivo.extracciones -
                       efectivo.gastosCaja -
+                      efectivo.comprasCaja -
                       efectivo.otrasSalidas,
                     simbolo
                   )}
@@ -380,9 +383,10 @@ export default function CapitalDetalleScreen() {
                   <Text style={[styles.tarjetaTitulo, { color: colores.texto }]}>Resumen del período</Text>
                   <FilaResumen etiqueta="Cobros electrónicos" valor={`+ ${formatearDinero(digital.cobros, simbolo)}`} colores={colores} tono="positivo" />
                   <FilaResumen etiqueta="Pagos electrónicos" valor={`− ${formatearDinero(digital.gastos, simbolo)}`} colores={colores} />
+                  <FilaResumen etiqueta="Compras pagadas por vía digital" valor={`− ${formatearDinero(digital.compras, simbolo)}`} colores={colores} />
                   <FilaResumen
                     etiqueta="Neto del período"
-                    valor={formatearDinero(digital.cobros - digital.gastos, simbolo)}
+                    valor={formatearDinero(digital.cobros - digital.gastos - digital.compras, simbolo)}
                     colores={colores}
                     destacado
                   />

@@ -11,6 +11,8 @@ export const SYNC_OPERATION_TYPES = [
   'gasto_upsert',
   'movimiento_caja_upsert',
   'conteo_inventario_upsert',
+  'compra',
+  'compra_anulacion',
 ] as const;
 
 export type SyncOperationType = (typeof SYNC_OPERATION_TYPES)[number];
@@ -73,4 +75,6 @@ export const SYNC_CONFLICT_POLICIES: Record<SyncOperationType, string> = {
   gasto_upsert: 'gana la versión mayor; borrado lógico con deletedAt',
   movimiento_caja_upsert: 'idempotente por id; borrado lógico con deletedAt',
   conteo_inventario_upsert: 'idempotente por id; borrado lógico con deletedAt',
+  compra: 'idempotente por id; ajusta stock y costo en el servidor',
+  compra_anulacion: 'idempotente; revierte stock, costo y saldo de forma atómica',
 };

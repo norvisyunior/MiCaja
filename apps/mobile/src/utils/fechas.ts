@@ -91,3 +91,32 @@ export function claveDiaLocal(fecha = new Date()): string {
   const d = String(fecha.getDate()).padStart(2, '0');
   return `${y}-${m}-${d}`;
 }
+
+/**
+ * Convierte un texto `AAAA-MM-DD` en el rango local [inicio, fin) de ese día.
+ * Devuelve `null` si el texto no es una fecha válida.
+ */
+export function rangoDiaLocalDesdeTexto(
+  texto: string
+): { dia: string; desde: string; hasta: string } | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(texto.trim());
+  if (!m) return null;
+  const anio = Number(m[1]);
+  const mes = Number(m[2]);
+  const dia = Number(m[3]);
+  if (mes < 1 || mes > 12 || dia < 1 || dia > 31) return null;
+  const inicio = new Date(anio, mes - 1, dia, 0, 0, 0, 0);
+  if (
+    inicio.getFullYear() !== anio ||
+    inicio.getMonth() !== mes - 1 ||
+    inicio.getDate() !== dia
+  ) {
+    return null;
+  }
+  const fin = new Date(anio, mes - 1, dia + 1, 0, 0, 0, 0);
+  return {
+    dia: `${anio}-${m[2]}-${m[3]}`,
+    desde: inicio.toISOString(),
+    hasta: fin.toISOString(),
+  };
+}

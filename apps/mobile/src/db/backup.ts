@@ -27,9 +27,15 @@ const TABLAS_V2 = [
   'licencia_local',
   'movimientos_inventario',
   'gastos',
+  'compras',
+  'compra_items',
   'movimientos_caja',
   'conteos_inventario',
 ];
+
+// Tablas añadidas después de publicar el formato de backup v2: los archivos
+// antiguos que no las traen siguen siendo válidos.
+const TABLAS_V2_OPCIONALES = ['compras', 'compra_items'];
 
 async function leerContenidoArchivo(uri: string): Promise<string> {
   if (Platform.OS === 'web') {
@@ -177,6 +183,13 @@ function validarBackupJson(datos: unknown): { valido: boolean; error?: string } 
   const datosTablas = obj.datos as Record<string, unknown>;
   for (const tabla of tablas) {
     const filas = datosTablas[tabla];
+    if (
+      filas === undefined &&
+      obj.version === 2 &&
+      TABLAS_V2_OPCIONALES.includes(tabla)
+    ) {
+      continue;
+    }
     if (!Array.isArray(filas)) {
       return { valido: false, error: `Falta la tabla "${tabla}" en el backup.` };
     }

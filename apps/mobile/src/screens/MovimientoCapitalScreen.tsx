@@ -78,7 +78,7 @@ export default function MovimientoCapitalScreen() {
         if (typeof movimientoId === 'number') {
           const mov = await obtenerMovimientoCapital(db, movimientoId);
           if (!activo) return;
-          if (!mov || mov.tipo === 'gasto') {
+          if (!mov || mov.tipo === 'gasto' || mov.tipo === 'compra') {
             mostrarAviso('Movimiento no disponible', 'No se pudo abrir este movimiento.');
             navigation.goBack();
             return;

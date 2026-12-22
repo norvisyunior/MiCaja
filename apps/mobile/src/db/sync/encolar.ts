@@ -638,6 +638,7 @@ interface FilaMovimientoCajaOutbox {
   monto: number;
   descripcion: string;
   gasto_id: number | null;
+  compra_id: string | null;
   version: number;
   deleted_at: string | null;
 }
@@ -648,7 +649,7 @@ export async function encolarMovimientoCajaUpsert(
 ): Promise<void> {
   const fila = await db.getFirstAsync<FilaMovimientoCajaOutbox>(
     `SELECT uuid, turno_id, usuario_id, tipo, monto, descripcion, gasto_id,
-            version, deleted_at
+            compra_id, version, deleted_at
      FROM movimientos_caja WHERE id = ?`,
     movimientoId
   );
@@ -672,8 +673,104 @@ export async function encolarMovimientoCajaUpsert(
               `SELECT uuid FROM gastos WHERE id = ?`,
               fila.gasto_id
             ))?.uuid ?? null,
+      compraId: fila.compra_id,
       version: fila.version,
       deletedAt: fila.deleted_at,
+    },
+  });
+}
+
+export async function encolarCompra(
+  db: SQLiteDatabase,
+  compraId: number
+): Promise<void> {
+  const compra = await db.getFirstAsync<{
+    uuid: string;
+    fecha: string;
+    forma_pago: string;
+    total: number;
+    usuario_uuid: string | null;
+  }>(
+    `SELECT c.uuid, c.fecha, c.forma_pago, c.total, u.uuid AS usuario_uuid
+     FROM compras c
+     LEFT JOIN usuarios u ON u.id = c.usuario_id
+     WHERE c.id = ?`,
+    compraId
+  );
+  if (!compra?.uuid) throw new Error('IDENTIDAD_INCOMPLETA');
+  if (!compra.usuario_uuid) throw new Error('IDENTIDAD_INCOMPLETA');
+
+  const items = await db.getAllAsync<{
+    uuid: string;
+    nombre: string;
+    cantidad: number;
+    costo_unitario: number;
+    costo_anterior: number | null;
+    subtotal: number;
+    producto_uuid: string | null;
+  }>(
+    `SELECT ci.uuid, ci.nombre, ci.cantidad, ci.costo_unitario,
+            ci.costo_anterior, ci.subtotal, p.uuid AS producto_uuid
+     FROM compra_items ci
+     LEFT JOIN productos p ON p.id = ci.producto_id
+     WHERE ci.compra_id = ?
+     ORDER BY ci.id`,
+    compraId
+  );
+  if (items.some((item) => !item.uuid || !item.producto_uuid)) {
+    throw new Error('IDENTIDAD_INCOMPLETA');
+  }
+
+  await encolarOperacion(db, {
+    tipo: 'compra',
+    entidad: 'compras',
+    entidadUuid: compra.uuid,
+    prioridad: 2,
+    payload: {
+      id: compra.uuid,
+      usuarioId: compra.usuario_uuid,
+      fecha: compra.fecha,
+      formaPago: compra.forma_pago,
+      total: compra.total,
+      items: items.map((item) => ({
+        id: item.uuid,
+        productoId: item.producto_uuid,
+        nombre: item.nombre,
+        cantidad: item.cantidad,
+        costoUnitario: item.costo_unitario,
+        costoAnterior: item.costo_anterior,
+        subtotal: item.subtotal,
+      })),
+    },
+  });
+}
+
+export async function encolarCompraAnulacion(
+  db: SQLiteDatabase,
+  compraId: number,
+  usuarioId: number,
+  motivo?: string | null
+): Promise<void> {
+  const compra = await db.getFirstAsync<{ uuid: string | null }>(
+    `SELECT uuid FROM compras WHERE id = ?`,
+    compraId
+  );
+  const usuario = await db.getFirstAsync<{ uuid: string | null }>(
+    `SELECT uuid FROM usuarios WHERE id = ?`,
+    usuarioId
+  );
+  if (!compra?.uuid || !usuario?.uuid) throw new Error('IDENTIDAD_INCOMPLETA');
+
+  const texto = motivo?.trim();
+  await encolarOperacion(db, {
+    tipo: 'compra_anulacion',
+    entidad: 'compras',
+    entidadUuid: compra.uuid,
+    prioridad: 2,
+    payload: {
+      compraId: compra.uuid,
+      usuarioId: usuario.uuid,
+      ...(texto ? { motivo: texto.slice(0, 200) } : {}),
     },
   });
 }

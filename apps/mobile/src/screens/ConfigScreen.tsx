@@ -33,13 +33,7 @@ import {
 import { exportarVentasPDF, type RangoExportacion } from '../db/exportar';
 import { exportarBackup, seleccionarArchivoRestore, validarArchivoRestore, restaurarBackup } from '../db/backup';
 import { encolarUsuarioUpsert } from '../db/sync/encolar';
-import { crearInvitacion } from '../api/cliente';
-import {
-  CLAVE_URL_SERVIDOR,
-  leerTokenDispositivo,
-  leerUrlServidor,
-  normalizarUrlServidor,
-} from '../api/config';
+import { leerTokenDispositivo } from '../api/config';
 import { activarConCodigo, nombreDispositivoPorDefecto } from '../sync/activacion';
 import {
   refrescarEstadoSync,
@@ -167,7 +161,7 @@ export default function ConfigScreen() {
     icono: ReactNode;
     colorFondo: string;
     colorIcono: string;
-    destino: 'Resumen' | 'Capital' | 'Rentabilidad' | 'Cierre';
+    destino: 'Resumen' | 'Capital' | 'Rentabilidad' | 'Cierre' | 'Compras';
     soloAdmin?: boolean;
   }[] = [
     {
@@ -194,6 +188,15 @@ export default function ConfigScreen() {
       colorFondo: colores.exitoSuave,
       colorIcono: colores.exito,
       destino: 'Rentabilidad',
+      soloAdmin: true,
+    },
+    {
+      titulo: 'Compras',
+      sub: 'Gestiona tus compras y reposición de inventario',
+      icono: <MaterialIcons name="shopping-cart" size={22} color={colores.primario} />,
+      colorFondo: colores.primarioSuave,
+      colorIcono: colores.primario,
+      destino: 'Compras',
       soloAdmin: true,
     },
     {
@@ -349,14 +352,16 @@ export default function ConfigScreen() {
 
         <Text style={[styles.seccion, { color: colores.textoSuave }]}>Negocio</Text>
         <Grupo>
-          <Fila
-            icono={<MaterialIcons name="storefront" size={22} color={colores.advertencia} />}
-            colorIcono={colores.advertencia}
-            colorFondo={colores.advertenciaSuave}
-            titulo="Nombre y moneda"
-            sub="Datos que se muestran en la caja"
-            onPress={() => setVista('negocio')}
-          />
+          {esAdmin ? (
+            <Fila
+              icono={<MaterialIcons name="storefront" size={22} color={colores.advertencia} />}
+              colorIcono={colores.advertencia}
+              colorFondo={colores.advertenciaSuave}
+              titulo="Nombre y moneda"
+              sub="Datos que se muestran en la caja"
+              onPress={() => setVista('negocio')}
+            />
+          ) : null}
           <Fila
             icono={<MaterialIcons name="file-download" size={22} color={colores.info} />}
             colorIcono={colores.info}
@@ -374,7 +379,7 @@ export default function ConfigScreen() {
             icono={<MaterialIcons name="cloud-sync" size={22} color={colores.acento} />}
             colorIcono={colores.acento}
             colorFondo={colores.acentoSuave}
-            titulo="Sincronización"
+            titulo="Licencia y sincronización"
             sub={
               sync.pendientes > 0
                 ? `${sync.pendientes} operación(es) pendiente(s)`
@@ -1539,7 +1544,6 @@ function SyncVista({ onAtras }: { onAtras: () => void }) {
   const sync = useSync();
   const esAdmin = useSesion((s) => s.usuario?.rol === 'admin');
 
-  const [url, setUrl] = useState('');
   const [codigo, setCodigo] = useState('');
   const [activado, setActivado] = useState<boolean | null>(null);
   const [guardando, setGuardando] = useState(false);
@@ -1547,50 +1551,13 @@ function SyncVista({ onAtras }: { onAtras: () => void }) {
   const [reintentando, setReintentando] = useState(false);
   const [recargando, setRecargando] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [hojaInvitacion, setHojaInvitacion] = useState(false);
-  const [rolInvitacion, setRolInvitacion] = useState<'dependiente' | 'admin'>('dependiente');
-  const [creandoInvitacion, setCreandoInvitacion] = useState(false);
-  const [codigoInvitacion, setCodigoInvitacion] = useState<string | null>(null);
 
   useEffect(() => {
-    Promise.all([leerUrlServidor(db), leerTokenDispositivo(db)])
-      .then(([direccion, token]) => {
-        setUrl(direccion);
-        setActivado(!!token);
-      })
+    leerTokenDispositivo(db)
+      .then((token) => setActivado(!!token))
       .catch(() => setActivado(false));
     void refrescarEstadoSync(db);
   }, [db]);
-
-  async function generarInvitacion() {
-    if (creandoInvitacion) return;
-    setCreandoInvitacion(true);
-    setError(null);
-    try {
-      const respuesta = await crearInvitacion(db, { rol: rolInvitacion });
-      setCodigoInvitacion(respuesta.codigo);
-      setError(null);
-    } catch (fallo) {
-      setError(
-        fallo instanceof Error ? fallo.message : 'No se pudo crear la invitación.'
-      );
-    } finally {
-      setCreandoInvitacion(false);
-    }
-  }
-
-  function cerrarHojaInvitacion() {
-    setHojaInvitacion(false);
-    setCodigoInvitacion(null);
-    setRolInvitacion('dependiente');
-  }
-
-  async function guardarUrl() {
-    const limpia = normalizarUrlServidor(url);
-    await guardarSetting(db, CLAVE_URL_SERVIDOR, limpia);
-    setUrl(limpia);
-    mostrarAviso('Servidor guardado', 'La dirección se usará en la próxima sincronización.');
-  }
 
   async function sincronizarAhora() {
     if (guardando) return;
@@ -1769,26 +1736,6 @@ function SyncVista({ onAtras }: { onAtras: () => void }) {
           ) : null}
         </Tarjeta>
 
-        <Text style={[styles.seccion, { color: colores.textoSuave }]}>Servidor</Text>
-        <Tarjeta>
-          <Campo
-            etiqueta="Dirección del servidor"
-            valor={url}
-            onChange={setUrl}
-            placeholder="http://192.168.1.10:4000"
-            icono="dns"
-            autoCapitalize="none"
-            autoCorrect={false}
-          />
-          <Boton
-            titulo="Guardar dirección"
-            icono="save"
-            variante="secundario"
-            tamanio="sm"
-            onPress={guardarUrl}
-          />
-        </Tarjeta>
-
         {activado === false ? (
           <>
             <Text style={[styles.seccion, { color: colores.textoSuave }]}>Activar dispositivo</Text>
@@ -1867,85 +1814,10 @@ function SyncVista({ onAtras }: { onAtras: () => void }) {
                 </Tarjeta>
               </>
             ) : null}
-
-            {esAdmin ? (
-              <>
-                <Text style={[styles.seccion, { color: colores.textoSuave }]}>Acceso de trabajadores</Text>
-                <Tarjeta>
-                  <Text style={[styles.filaSub, { color: colores.textoSuave }]}>
-                    Genera un código para que otra persona entre a este negocio con su propia cuenta.
-                  </Text>
-                  <Boton
-                    titulo="Invitar trabajador"
-                    icono="person-add"
-                    tamanio="md"
-                    onPress={() => {
-                      setCodigoInvitacion(null);
-                      setRolInvitacion('dependiente');
-                      setHojaInvitacion(true);
-                    }}
-                    estilo={{ marginTop: spacing.sm }}
-                  />
-                </Tarjeta>
-              </>
-            ) : null}
           </>
         )}
       </ScrollView>
       </Superficie>
-
-      <Hoja
-        visible={hojaInvitacion}
-        onCerrar={cerrarHojaInvitacion}
-        titulo="Invitar trabajador"
-        subtitulo="Genera un código para que el trabajador active su propio dispositivo"
-      >
-        {codigoInvitacion ? (
-          <>
-            <View
-              style={[
-                styles.invitacionCodigo,
-                { backgroundColor: colores.exitoSuave, borderColor: colores.exito },
-              ]}
-            >
-              <Text style={[styles.invitacionCodigoTexto, { color: colores.exito }]}>
-                {codigoInvitacion}
-              </Text>
-              <Text style={[styles.filaSub, { color: colores.textoSuave, marginTop: spacing.xs }]}>
-                Se muestra una sola vez. El trabajador lo introduce en su instalación de
-                MiCaja para unirse al negocio.
-              </Text>
-            </View>
-            <Boton titulo="Listo" tamanio="lg" onPress={cerrarHojaInvitacion} />
-          </>
-        ) : (
-          <>
-            <Text style={[styles.formEtiqueta, { color: colores.textoSuave }]}>Rol del trabajador</Text>
-            <View style={{ flexDirection: 'row', gap: spacing.sm }}>
-              <Chip
-                etiqueta="Dependiente"
-                icono="storefront"
-                activo={rolInvitacion === 'dependiente'}
-                onPress={() => setRolInvitacion('dependiente')}
-              />
-              <Chip
-                etiqueta="Administrador"
-                icono="manage-accounts"
-                activo={rolInvitacion === 'admin'}
-                onPress={() => setRolInvitacion('admin')}
-              />
-            </View>
-            <Boton
-              titulo="Generar código"
-              icono="vpn-key"
-              tamanio="lg"
-              cargando={creandoInvitacion}
-              onPress={generarInvitacion}
-              estilo={{ marginTop: spacing.lg }}
-            />
-          </>
-        )}
-      </Hoja>
 
     </Pantalla>
   );
@@ -2420,18 +2292,5 @@ const styles = StyleSheet.create({
     fontSize: typography.cuerpoChico,
     fontFamily: fuentes.medium,
     lineHeight: 20,
-  },
-  invitacionCodigo: {
-    borderWidth: StyleSheet.hairlineWidth,
-    borderRadius: radius.md,
-    padding: spacing.md,
-    alignItems: 'center',
-    marginBottom: spacing.lg,
-  },
-  invitacionCodigoTexto: {
-    fontSize: typography.subtitulo,
-    fontFamily: fuentes.bold,
-    letterSpacing: 1,
-    fontVariant: ['tabular-nums'],
   },
 });

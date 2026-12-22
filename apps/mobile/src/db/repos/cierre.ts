@@ -35,6 +35,7 @@ export interface ResumenCierre {
   devolucionesEfectivo: number;
   entradas: number;
   gastosCaja: number;
+  comprasCaja: number;
   retiros: number;
   otrasSalidas: number;
   efectivoEsperado: number;
@@ -58,6 +59,7 @@ interface FilaMovimiento {
   monto: number;
   descripcion: string;
   gasto_id: number | null;
+  compra_id: string | null;
   version: number;
   deleted_at: string | null;
 }
@@ -85,6 +87,7 @@ const A_MOVIMIENTO = (f: FilaMovimiento): MovimientoCaja => ({
   monto: f.monto,
   descripcion: f.descripcion,
   gastoId: f.gasto_id,
+  compraId: f.compra_id ?? null,
   version: f.version,
   deletedAt: f.deleted_at,
 });
@@ -159,6 +162,7 @@ export async function crearMovimientoCaja(
     monto: number;
     descripcion: string;
     gastoId?: number | null;
+    compraId?: string | null;
     /**
      * Identificador idempotente. Si el movimiento ya existe con este uuid
      * (doble pulsación, reintento tras una caída) se devuelve el existente en
@@ -177,8 +181,8 @@ export async function crearMovimientoCaja(
     const res = await db.runAsync(
       `INSERT INTO movimientos_caja
          (uuid, empresa_id, turno_id, usuario_id, dispositivo_id, tipo, monto,
-          descripcion, gasto_id, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          descripcion, gasto_id, compra_id, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(uuid) DO NOTHING`,
       uuid,
       contexto.empresaId,
@@ -189,6 +193,7 @@ export async function crearMovimientoCaja(
       input.monto,
       input.descripcion.trim().slice(0, 140),
       input.gastoId ?? null,
+      input.compraId ?? null,
       ahora,
       ahora
     );
@@ -247,7 +252,12 @@ export async function actualizarMovimientoCaja(
       movimientoId
     );
     if (!actual) throw new Error('MOVIMIENTO_NO_ENCONTRADO');
-    if (actual.tipo === 'gasto' || input.tipo === 'gasto') {
+    if (
+      actual.tipo === 'gasto' ||
+      actual.tipo === 'compra' ||
+      input.tipo === 'gasto' ||
+      input.tipo === 'compra'
+    ) {
       throw new Error('MOVIMIENTO_NO_EDITABLE');
     }
 
@@ -281,19 +291,32 @@ export async function eliminarMovimientoCaja(
   movimientoId: number
 ): Promise<void> {
   const contexto = await obtenerContextoLocal(db);
+  let bloqueo: string | null = null;
   await db.withTransactionAsync(async () => {
+    const actual = await db.getFirstAsync<{ tipo: string; deleted_at: string | null }>(
+      `SELECT tipo, deleted_at FROM movimientos_caja
+       WHERE empresa_id = ? AND id = ?`,
+      contexto.empresaId,
+      movimientoId
+    );
+    if (!actual || actual.deleted_at) return;
+    if (actual.tipo === 'gasto' || actual.tipo === 'compra') {
+      bloqueo = 'MOVIMIENTO_NO_ELIMINABLE';
+      return;
+    }
     const ahora = ahoraIso();
     await db.runAsync(
-       `UPDATE movimientos_caja
-        SET deleted_at = ?, version = version + 1, updated_at = ?
-        WHERE empresa_id = ? AND id = ? AND deleted_at IS NULL`,
-       ahora,
-       ahora,
-       contexto.empresaId,
-       movimientoId
-     );
+      `UPDATE movimientos_caja
+       SET deleted_at = ?, version = version + 1, updated_at = ?
+       WHERE empresa_id = ? AND id = ? AND deleted_at IS NULL`,
+      ahora,
+      ahora,
+      contexto.empresaId,
+      movimientoId
+    );
     await encolarMovimientoCajaUpsert(db, movimientoId);
   });
+  if (bloqueo) throw new Error(bloqueo);
   pedirSyncAhora();
 }
 
@@ -502,11 +525,13 @@ export async function calcularResumenCierre(
   const devolucionesEfectivo = anulaciones?.efectivo ?? 0;
   const entradas = porTipo('entrada');
   const gastosCaja = porTipo('gasto');
+  const comprasCaja = porTipo('compra');
   const retiros = porTipo('retiro');
   const otrasSalidas = porTipo('otra_salida');
-  // El cierre solo concilia el efectivo de las operaciones de venta. Los
-  // gastos y movimientos de caja pertenecen a rentabilidad, no al arqueo.
-  const efectivoEsperado = fondoInicial + ventasEfectivo;
+  // El cierre concilia el efectivo de las operaciones de venta y las compras
+  // de mercancía pagadas en efectivo. Los gastos y movimientos de capital
+  // pertenecen a rentabilidad y capital, no al arqueo.
+  const efectivoEsperado = fondoInicial + ventasEfectivo - comprasCaja;
 
   const desglose: Record<string, number> = {
     fondo_inicial: fondoInicial,
@@ -514,6 +539,7 @@ export async function calcularResumenCierre(
     devoluciones_efectivo: devolucionesEfectivo,
     entradas_efectivo: entradas,
     gastos_caja: gastosCaja,
+    compras_caja: comprasCaja,
     retiros: retiros,
     otras_salidas: otrasSalidas,
     efectivo_total: efectivoEsperado,
@@ -583,6 +609,7 @@ export async function calcularResumenCierre(
     devolucionesEfectivo,
     entradas,
     gastosCaja,
+    comprasCaja,
     retiros,
     otrasSalidas,
     efectivoEsperado,

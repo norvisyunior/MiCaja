@@ -149,7 +149,7 @@ export default function RentabilidadScreen({
     hoy: () => [inicioDiaISO(), finDiaISO()],
     semana: () => [inicioSemanaISO(), finDiaISO()],
     mes: () => [inicioMesISO(), finDiaISO()],
-    total: () => [inicioDiaISO(), finDiaISO()],
+    total: () => [new Date(0).toISOString(), finDiaISO()],
   };
   const [desde, hasta] =
     periodo === 'personalizado'
@@ -325,16 +325,6 @@ export default function RentabilidadScreen({
             ))}
           </View>
 
-          {esAdmin ? (
-            <Boton
-              titulo="Historial de cierres"
-              icono="history"
-              variante="fantasma"
-              tamanio="sm"
-              onPress={() => navigation.navigate('HistorialCierres')}
-            />
-          ) : null}
-
           {periodo === 'personalizado' ? (
             <Tarjeta>
               <View style={styles.rangoFila}>
@@ -348,6 +338,34 @@ export default function RentabilidadScreen({
               <Boton titulo="Aplicar rango" icono="check" variante="secundario" tamanio="sm" onPress={aplicarPersonalizado} estilo={{ marginTop: spacing.sm }} />
             </Tarjeta>
           ) : null}
+
+          <Tarjeta
+            estilo={[
+              styles.gastoRapido,
+              { backgroundColor: colores.primarioSuave, borderColor: colores.primarioSuave },
+            ]}
+          >
+            <View style={styles.gastoRapidoCabecera}>
+              <View style={[styles.gastoRapidoIcono, { backgroundColor: colores.primario }]}>
+                <MaterialIcons name="receipt-long" size={20} color="#FFFFFF" />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={[styles.gastoRapidoTitulo, { color: colores.texto }]}>
+                  Gastos del negocio
+                </Text>
+                <Text style={[styles.gastoRapidoSub, { color: colores.textoSuave }]}>
+                  Registra compras, servicios, alquileres y otros gastos.
+                </Text>
+              </View>
+            </View>
+            <Boton
+              titulo="Registrar gasto"
+              icono="add"
+              tamanio="md"
+              onPress={() => abrirGasto(null)}
+              estilo={{ marginTop: spacing.sm }}
+            />
+          </Tarjeta>
 
           {pendientes > 0 ? (
             <Tarjeta>
@@ -448,7 +466,6 @@ export default function RentabilidadScreen({
                   {formatearDinero(reporte?.gastos.total ?? 0, simbolo)} en el período
                 </Text>
               </View>
-              <Boton titulo="Añadir" icono="add" variante="primario" tamanio="sm" onPress={() => abrirGasto(null)} />
             </View>
             {gastos.length === 0 ? (
               <Text style={[styles.sinDatos, { color: colores.textoSuave }]}>Sin gastos registrados</Text>
@@ -579,6 +596,17 @@ const styles = StyleSheet.create({
   segmentoTexto: { fontFamily: fuentes.semibold, fontSize: typography.cuerpoChico },
   rangoFila: { flexDirection: 'row', gap: spacing.sm, marginTop: spacing.xs },
   botonActualizar: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center', borderRadius: radius.full },
+  gastoRapido: { gap: spacing.xs },
+  gastoRapidoCabecera: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  gastoRapidoIcono: {
+    width: 38,
+    height: 38,
+    borderRadius: radius.full,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  gastoRapidoTitulo: { fontSize: typography.cuerpo, fontFamily: fuentes.semibold },
+  gastoRapidoSub: { fontSize: typography.micro, fontFamily: fuentes.regular, marginTop: 2, lineHeight: 15 },
   etiqueta: { fontSize: typography.cuerpoChico, fontFamily: fuentes.medium },
   cifraGrande: { fontSize: 33, fontFamily: fuentes.display, letterSpacing: -1, marginTop: 3, fontVariant: ['tabular-nums'] },
   tarjetaSub: { fontSize: typography.cuerpoChico, fontFamily: fuentes.regular, marginTop: 3 },

@@ -16,6 +16,7 @@ import { useSesion } from '../store/sesion';
 import { useSync } from '../store/sync';
 import { useTema } from '../store/tema';
 import {
+  Badge,
   Boton,
   Campo,
   Chip,
@@ -28,6 +29,7 @@ import {
   Superficie,
   parsearMonto,
 } from '../components/UI';
+import { estadoStockProducto, esStockBajo } from '../utils/stock';
 import { fuentes, radius, spacing, typography } from '../theme';
 
 export default function ProductosScreen() {
@@ -41,7 +43,7 @@ export default function ProductosScreen() {
   const [productos, setProductos] = useState<Producto[]>([]);
   const [categorias, setCategorias] = useState<Categoria[]>([]);
   const [busqueda, setBusqueda] = useState('');
-  const [categoriaSel, setCategoriaSel] = useState<number | 'todas'>('todas');
+  const [categoriaSel, setCategoriaSel] = useState<number | 'todas' | 'bajos'>('todas');
   const [cargando, setCargando] = useState(true);
 
   const [form, setForm] = useState<{
@@ -85,11 +87,13 @@ export default function ProductosScreen() {
   );
 
   const q = busqueda.trim().toLowerCase();
-  const filtrados = productos.filter(
-    (p) =>
-      (q === '' || p.nombre.toLowerCase().includes(q)) &&
-      (categoriaSel === 'todas' || p.categoriaId === categoriaSel)
-  );
+  const filtrados = productos.filter((p) => {
+    if (q !== '' && !p.nombre.toLowerCase().includes(q)) return false;
+    if (categoriaSel === 'todas') return true;
+    if (categoriaSel === 'bajos') return p.activo && esStockBajo(p);
+    return p.categoriaId === categoriaSel;
+  });
+  const productosConStockBajo = productos.filter((p) => p.activo && esStockBajo(p));
 
   function abrirForm(p: Producto | null) {
     setForm({
@@ -186,7 +190,11 @@ export default function ProductosScreen() {
     <Pantalla>
       <Encabezado
         titulo="Inventario"
-        subtitulo={`${productos.length} ${productos.length === 1 ? 'producto' : 'productos'}`}
+        subtitulo={`${productos.length} ${productos.length === 1 ? 'producto' : 'productos'}${
+          productosConStockBajo.length > 0
+            ? ` · ${productosConStockBajo.length} con stock bajo`
+            : ''
+        }`}
         onAtras={() => navigation.goBack()}
       />
       <Superficie>
@@ -197,10 +205,21 @@ export default function ProductosScreen() {
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
-          style={{ flexGrow: 0 }}
+          style={styles.chipsFila}
           contentContainerStyle={styles.chips}
         >
           <Chip etiqueta="Todas" activo={categoriaSel === 'todas'} onPress={() => setCategoriaSel('todas')} />
+          <Chip
+            etiqueta={
+              productosConStockBajo.length > 0
+                ? `Stock bajo (${productosConStockBajo.length})`
+                : 'Stock bajo'
+            }
+            icono="warning"
+            color={colores.peligro}
+            activo={categoriaSel === 'bajos'}
+            onPress={() => setCategoriaSel(categoriaSel === 'bajos' ? 'todas' : 'bajos')}
+          />
           {categorias.map((c) => (
             <Chip
               key={c.id}
@@ -212,11 +231,41 @@ export default function ProductosScreen() {
           ))}
         </ScrollView>
 
-        <ScrollView contentContainerStyle={[styles.contenido, { paddingBottom: 96 }]}>
+        <ScrollView
+          style={styles.lista}
+          contentContainerStyle={[styles.contenido, { paddingBottom: 112 }]}
+        >
+          {productosConStockBajo.length > 0 ? (
+            <View
+              style={[
+                styles.alertaStock,
+                { backgroundColor: colores.peligroSuave, borderColor: colores.peligro },
+              ]}
+            >
+              <MaterialIcons name="warning" size={17} color={colores.peligro} />
+              <Text style={[styles.alertaStockTexto, { color: colores.peligro }]}>
+                {productosConStockBajo.length === 1
+                  ? '1 producto necesita reposición'
+                  : `${productosConStockBajo.length} productos necesitan reposición`}
+              </Text>
+            </View>
+          ) : null}
           {filtrados.length === 0 ? (
-            <ListaVacia emoji="🧾" titulo="Sin productos" subtitulo="Toca + para agregar el primero" />
+            <ListaVacia
+              emoji={categoriaSel === 'bajos' ? '✅' : '🧾'}
+              titulo={
+                categoriaSel === 'bajos' ? 'Sin productos con stock bajo' : 'Sin productos'
+              }
+              subtitulo={
+                categoriaSel === 'bajos'
+                  ? 'Todo el inventario está por encima del stock mínimo'
+                  : 'Usa el botón para agregar el primero'
+              }
+            />
           ) : (
             filtrados.map((p, i) => {
+              const estado = estadoStockProducto(p);
+              const mostrarEstado = p.activo && estado !== 'normal';
               return (
                 <Pressable
                   key={p.id}
@@ -231,13 +280,23 @@ export default function ProductosScreen() {
                   <View style={[styles.emojiMini, { backgroundColor: colores.superficieSuave }]}>
                     <Text style={{ fontSize: 24 }}>{p.emoji}</Text>
                   </View>
-                  <View style={{ flex: 1 }}>
+                  <View style={styles.productoTexto}>
                     <Text style={[styles.filaTitulo, { color: colores.texto }]} numberOfLines={1}>
                       {p.nombre}
                     </Text>
-                    <Text style={[styles.filaSub, { color: colores.textoSuave }]} numberOfLines={1}>
-                      Stock: {p.stock}
-                    </Text>
+                    <View style={styles.filaStock}>
+                      <Text style={[styles.filaSub, { color: colores.textoSuave }]} numberOfLines={1}>
+                        Stock: {p.stock}
+                      </Text>
+                      {mostrarEstado ? (
+                        <Badge
+                          texto={estado === 'agotado' ? 'Agotado' : 'Stock bajo'}
+                          color={colores.peligroSuave}
+                          colorTexto={colores.peligro}
+                          icono={estado === 'agotado' ? 'block' : 'warning'}
+                        />
+                      ) : null}
+                    </View>
                   </View>
                   <View style={styles.accionesProducto}>
                     <Pressable
@@ -262,7 +321,7 @@ export default function ProductosScreen() {
 
         <View style={[styles.barraInferior, { backgroundColor: colores.superficie, borderTopColor: colores.borde }]}>
           <Boton
-            titulo="Actualizar stock"
+            titulo="Agregar producto"
             icono="add"
             tamanio="lg"
             onPress={() => abrirForm(null)}
@@ -374,7 +433,15 @@ export default function ProductosScreen() {
 }
 
 const styles = StyleSheet.create({
-  chips: { paddingHorizontal: spacing.md, gap: spacing.sm, paddingTop: spacing.xs, paddingBottom: spacing.sm },
+  chipsFila: { flexGrow: 0, flexShrink: 0 },
+  chips: {
+    alignItems: 'center',
+    paddingHorizontal: spacing.md,
+    gap: spacing.sm,
+    paddingTop: spacing.xs,
+    paddingBottom: spacing.sm,
+  },
+  lista: { flex: 1 },
   contenido: { paddingHorizontal: spacing.md },
   filaProducto: {
     flexDirection: 'row',
@@ -383,6 +450,7 @@ const styles = StyleSheet.create({
     paddingVertical: 11,
     borderTopWidth: StyleSheet.hairlineWidth,
   },
+  productoTexto: { flex: 1, minWidth: 0 },
   emojiMini: {
     width: 50,
     height: 50,
@@ -403,7 +471,30 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   filaTitulo: { fontSize: typography.cuerpo, fontFamily: fuentes.semibold },
-  filaSub: { fontSize: typography.cuerpoChico, fontFamily: fuentes.regular, marginTop: 1 },
+  filaStock: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 6,
+    marginTop: 3,
+  },
+  filaSub: { fontSize: typography.cuerpoChico, fontFamily: fuentes.regular },
+  alertaStock: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    borderWidth: 1,
+    borderRadius: radius.md,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+    marginBottom: spacing.sm,
+  },
+  alertaStockTexto: {
+    flex: 1,
+    fontSize: typography.cuerpoChico,
+    fontFamily: fuentes.semibold,
+    lineHeight: 18,
+  },
   precioTexto: {
     fontSize: typography.cuerpoChico,
     fontFamily: fuentes.bold,

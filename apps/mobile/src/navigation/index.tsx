@@ -11,6 +11,13 @@ import ResumenScreen from '../screens/ResumenScreen';
 import ConfigScreen from '../screens/ConfigScreen';
 import ProductosScreen from '../screens/ProductosScreen';
 import RentabilidadScreen from '../screens/RentabilidadScreen';
+import ComprasScreen from '../screens/ComprasScreen';
+import ComprasNuevaScreen from '../screens/ComprasNuevaScreen';
+import ComprasDetalleScreen from '../screens/ComprasDetalleScreen';
+import ComprasPagoScreen from '../screens/ComprasPagoScreen';
+import ComprasHistorialScreen from '../screens/ComprasHistorialScreen';
+import ComprasProveedoresScreen from '../screens/ComprasProveedoresScreen';
+import ComprasReportesScreen from '../screens/ComprasReportesScreen';
 import CapitalScreen from '../screens/CapitalScreen';
 import CapitalDetalleScreen from '../screens/CapitalDetalleScreen';
 import MovimientoCapitalScreen from '../screens/MovimientoCapitalScreen';
@@ -30,6 +37,13 @@ export type ParamListRaiz = {
   CapitalDetalle: { tipo: 'efectivo' | 'digital' | 'inventario' };
   MovimientoCapital: { movimientoId?: number } | undefined;
   Rentabilidad: undefined;
+  Compras: undefined;
+  ComprasNueva: undefined;
+  ComprasDetalle: undefined;
+  ComprasPago: undefined;
+  ComprasHistorial: undefined;
+  ComprasProveedores: undefined;
+  ComprasReportes: undefined;
 };
 
 export type ParamListTabs = {
@@ -177,6 +191,13 @@ export function NavegadorRaiz() {
       <Stack.Screen name="CapitalDetalle" component={CapitalDetalleScreen} />
       <Stack.Screen name="MovimientoCapital" component={MovimientoCapitalScreen} />
       <Stack.Screen name="Rentabilidad" component={RentabilidadScreen} />
+      <Stack.Screen name="Compras" component={ComprasScreen} />
+      <Stack.Screen name="ComprasNueva" component={ComprasNuevaScreen} />
+      <Stack.Screen name="ComprasDetalle" component={ComprasDetalleScreen} />
+      <Stack.Screen name="ComprasPago" component={ComprasPagoScreen} />
+      <Stack.Screen name="ComprasHistorial" component={ComprasHistorialScreen} />
+      <Stack.Screen name="ComprasProveedores" component={ComprasProveedoresScreen} />
+      <Stack.Screen name="ComprasReportes" component={ComprasReportesScreen} />
     </Stack.Navigator>
   );
 }

@@ -11,12 +11,15 @@ import {
 import { File, Paths } from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
 import { useSQLiteContext } from 'expo-sqlite';
-import { useFocusEffect } from '@react-navigation/native';
+import { useFocusEffect, useNavigation } from '@react-navigation/native';
+import type { NavigationProp } from '@react-navigation/native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import type { Categoria, Producto, Settings, TurnoCaja } from '../types';
 import { listarCategorias, listarProductosActivos } from '../db/repos/catalogo';
 import { obtenerSettings } from '../db/repos/settings';
-import { turnoAbierto, turnoAbiertoOCrear } from '../db/repos/turnos';
+import { turnoAbierto } from '../db/repos/turnos';
+import type { ParamListTabs } from '../navigation';
 import { registrarVenta, type VentaNueva } from '../db/repos/ventas';
 import { evaluarBloqueoOperativo } from '../licencias/verificar';
 import { useSesion } from '../store/sesion';
@@ -64,8 +67,10 @@ function aLineaVentaNueva(l: LineaVenta) {
 export default function PosScreen() {
   const db = useSQLiteContext();
   const usuario = useSesion((s) => s.usuario)!;
+  const navigation = useNavigation<NavigationProp<ParamListTabs>>();
   const { colores } = useTema();
   const mostrarAviso = useAvisos((s) => s.mostrar);
+  const insets = useSafeAreaInsets();
 
   const [productos, setProductos] = useState<Producto[]>([]);
   const [categorias, setCategorias] = useState<Categoria[]>([]);
@@ -206,12 +211,7 @@ export default function PosScreen() {
         { texto: 'Cancelar', estilo: 'cancel' },
         {
           texto: 'Abrir caja',
-          onPress: () =>
-            abrirCaja().then(() => {
-              setFormaPago('efectivo');
-              setMontoTexto(String(totales.total));
-              setHoja('pago');
-            }),
+          onPress: () => navigation.navigate('Cierre'),
         },
       ]);
       return;
@@ -219,16 +219,6 @@ export default function PosScreen() {
     setFormaPago('efectivo');
     setMontoTexto(String(totales.total));
     setHoja('pago');
-  }
-
-  async function abrirCaja() {
-    const bloqueo = await evaluarBloqueoOperativo(db);
-    if (bloqueo) {
-      mostrarAviso(bloqueo.titulo, bloqueo.mensaje);
-      return;
-    }
-    await turnoAbiertoOCrear(db, usuario.id, new Date());
-    setTurno(await turnoAbierto(db, usuario.id));
   }
 
   async function confirmarVenta() {
@@ -523,7 +513,7 @@ export default function PosScreen() {
             variante="primario"
             tamanio="lg"
             bloqueado={turno ? lineas.length === 0 : false}
-            onPress={turno ? () => setHoja('carrito') : abrirCaja}
+            onPress={turno ? () => setHoja('carrito') : () => navigation.navigate('Cierre')}
             estilo={{ minWidth: turno ? 158 : 150 }}
           />
         </View>
@@ -731,7 +721,16 @@ export default function PosScreen() {
       </Hoja>
 
       {ventaExitosa ? (
-        <View style={[styles.exitoFondo, { backgroundColor: colores.fondo }]}>
+        <View
+          style={[
+            styles.exitoFondo,
+            {
+              backgroundColor: colores.fondo,
+              paddingTop: insets.top,
+              paddingBottom: insets.bottom,
+            },
+          ]}
+        >
           <Animated.View
             style={{
               transform: [

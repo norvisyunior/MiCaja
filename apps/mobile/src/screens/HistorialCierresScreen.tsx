@@ -3,22 +3,55 @@ import { FlatList, StyleSheet, Text, View } from 'react-native';
 import { useSQLiteContext } from 'expo-sqlite';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import type { NavigationProp } from '@react-navigation/native';
-import { listarTurnos } from '../db/repos/turnos';
+import { listarTurnosCerradosPorRango } from '../db/repos/turnos';
 import { listarUsuarios } from '../db/repos/catalogo';
 import { obtenerSettings } from '../db/repos/settings';
 import type { TurnoCaja } from '../types';
+import { useAvisos } from '../store/avisos';
 import { useSesion } from '../store/sesion';
 import { useTema } from '../store/tema';
 import {
+  Boton,
+  Campo,
   Encabezado,
+  EstadoCarga,
   Hoja,
   Pantalla,
+  Segmentado,
   Superficie,
   Tarjeta,
 } from '../components/UI';
 import { fuentes, spacing, typography } from '../theme';
-import { formatearDinero, formatoFechaHora } from '../utils/fechas';
+import {
+  claveDiaLocal,
+  finDiaISO,
+  formatearDinero,
+  formatoFechaHora,
+  inicioDiaISO,
+  inicioMesISO,
+  inicioSemanaISO,
+  rangoDiaLocalDesdeTexto,
+} from '../utils/fechas';
 import type { ParamListRaiz, ParamListTabs } from '../navigation';
+
+type Periodo = 'hoy' | 'semana' | 'mes' | 'fecha';
+
+const PERIODOS: { id: Periodo; etiqueta: string }[] = [
+  { id: 'hoy', etiqueta: 'Hoy' },
+  { id: 'semana', etiqueta: 'Semana' },
+  { id: 'mes', etiqueta: 'Mes' },
+  { id: 'fecha', etiqueta: 'Fecha' },
+];
+
+function rangoDe(
+  periodo: Periodo,
+  fechaAplicada: string
+): { desde: string; hasta: string } | null {
+  if (periodo === 'hoy') return { desde: inicioDiaISO(), hasta: finDiaISO() };
+  if (periodo === 'semana') return { desde: inicioSemanaISO(), hasta: finDiaISO() };
+  if (periodo === 'mes') return { desde: inicioMesISO(), hasta: finDiaISO() };
+  return rangoDiaLocalDesdeTexto(fechaAplicada);
+}
 
 function Fila({
   etiqueta,
@@ -45,36 +78,53 @@ export default function HistorialCierresScreen() {
   const { colores } = useTema();
   const navigation = useNavigation<NavigationProp<ParamListRaiz & ParamListTabs>>();
   const usuario = useSesion((s) => s.usuario);
+  const mostrarAviso = useAvisos((s) => s.mostrar);
+  const [periodo, setPeriodo] = useState<Periodo>('mes');
+  const [fechaTexto, setFechaTexto] = useState(() => claveDiaLocal());
+  const [fechaAplicada, setFechaAplicada] = useState(() => claveDiaLocal());
   const [cierres, setCierres] = useState<TurnoCaja[]>([]);
   const [nombresUsuarios, setNombresUsuarios] = useState<Record<number, string>>({});
   const [simbolo, setSimbolo] = useState('$');
+  const [cargando, setCargando] = useState(true);
   const [detalle, setDetalle] = useState<TurnoCaja | null>(null);
 
   const cargar = useCallback(async () => {
-    const [lista, conf, usuarios] = await Promise.all([
-      listarTurnos(db, 500),
-      obtenerSettings(db),
-      listarUsuarios(db),
-    ]);
-    const limite = Date.now() - 30 * 86_400_000;
-    setCierres(
-      lista.filter((t) => {
-        if (t.estado !== 'cerrado') return false;
-        const fecha = new Date(t.cierre ?? t.apertura).getTime();
-        return Number.isFinite(fecha) && fecha >= limite;
-      })
-    );
-    setNombresUsuarios(
-      Object.fromEntries(usuarios.map((u) => [u.id, u.nombre]))
-    );
-    setSimbolo(conf.simboloMoneda ?? '$');
-  }, [db]);
+    const rango = rangoDe(periodo, fechaAplicada);
+    if (!rango) return;
+    setCargando(true);
+    try {
+      const [lista, conf, usuarios] = await Promise.all([
+        listarTurnosCerradosPorRango(db, rango.desde, rango.hasta, 200),
+        obtenerSettings(db),
+        listarUsuarios(db),
+      ]);
+      setCierres(lista);
+      setNombresUsuarios(
+        Object.fromEntries(usuarios.map((u) => [u.id, u.nombre]))
+      );
+      setSimbolo(conf.simboloMoneda ?? '$');
+    } catch {
+      setCierres([]);
+    } finally {
+      setCargando(false);
+    }
+  }, [db, periodo, fechaAplicada]);
 
   useFocusEffect(
     useCallback(() => {
       void cargar();
     }, [cargar])
   );
+
+  function aplicarFecha() {
+    const rango = rangoDiaLocalDesdeTexto(fechaTexto);
+    if (!rango) {
+      mostrarAviso('Fecha inválida', 'Usa el formato AAAA-MM-DD.');
+      return;
+    }
+    setFechaTexto(rango.dia);
+    setFechaAplicada(rango.dia);
+  }
 
   function nombreUsuario(id: number | null): string {
     return id == null ? '—' : (nombresUsuarios[id] ?? '—');
@@ -102,12 +152,42 @@ export default function HistorialCierresScreen() {
         onAtras={() => navigation.goBack()}
       />
       <Superficie>
-        {cierres.length === 0 ? (
-          <Tarjeta>
-            <Text style={[styles.sinDatos, { color: colores.textoSuave }]}>
-              Todavía no hay cierres registrados.
-            </Text>
-          </Tarjeta>
+        <View style={styles.filtros}>
+          <Segmentado opciones={PERIODOS} valor={periodo} onCambio={setPeriodo} />
+          {periodo === 'fecha' ? (
+            <View style={{ marginTop: spacing.sm }}>
+              <Campo
+                etiqueta="Fecha específica"
+                valor={fechaTexto}
+                onChange={setFechaTexto}
+                placeholder="AAAA-MM-DD"
+                teclado="numeric"
+                maxLength={10}
+              />
+              <Boton
+                titulo="Aplicar fecha"
+                icono="check"
+                variante="secundario"
+                tamanio="sm"
+                onPress={aplicarFecha}
+                estilo={{ marginTop: spacing.sm }}
+              />
+            </View>
+          ) : null}
+        </View>
+
+        {cargando ? (
+          <EstadoCarga />
+        ) : cierres.length === 0 ? (
+          <View style={styles.vacio}>
+            <Tarjeta>
+              <Text style={[styles.sinDatos, { color: colores.textoSuave }]}>
+                {periodo === 'fecha'
+                  ? 'No hay cierres para esa fecha.'
+                  : 'No hay cierres en este período.'}
+              </Text>
+            </Tarjeta>
+          </View>
         ) : (
           <FlatList
             data={cierres}
@@ -183,6 +263,8 @@ export default function HistorialCierresScreen() {
 }
 
 const styles = StyleSheet.create({
+  filtros: { paddingHorizontal: spacing.md, paddingTop: spacing.md },
+  vacio: { padding: spacing.md },
   lista: { padding: spacing.md, gap: spacing.md, paddingBottom: spacing.xxl },
   fecha: { fontSize: typography.destacado, fontFamily: fuentes.display, marginBottom: spacing.sm },
   fila: { flexDirection: 'row', justifyContent: 'space-between', gap: spacing.md, paddingVertical: 5 },

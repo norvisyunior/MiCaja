@@ -4,7 +4,7 @@ import type { SQLiteDatabase } from 'expo-sqlite';
 import { crearPinHash, esPinHasheado } from '../utils/pin';
 import { generarUsuarioDesdeNombre, normalizarUsuario } from '../utils/usuario';
 
-export const DATABASE_VERSION = 11;
+export const DATABASE_VERSION = 12;
 
 async function existeTabla(db: SQLiteDatabase, tabla: string): Promise<boolean> {
   const fila = await db.getFirstAsync<{ n: number }>(
@@ -494,6 +494,115 @@ export async function asegurarEstructuraV10(db: SQLiteDatabase): Promise<void> {
   );
 }
 
+/**
+ * Estructura v12: compras de mercancía y su vínculo con los movimientos de
+ * caja. `movimientos_caja` admite el tipo `compra` y la columna `compra_id`.
+ */
+export async function asegurarEstructuraV12(db: SQLiteDatabase): Promise<void> {
+  await db.execAsync(`
+    CREATE TABLE IF NOT EXISTS compras (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      uuid TEXT NOT NULL UNIQUE,
+      empresa_id TEXT NOT NULL,
+      usuario_id INTEGER,
+      fecha TEXT NOT NULL,
+      forma_pago TEXT NOT NULL CHECK (forma_pago IN ('efectivo','digital')),
+      total REAL NOT NULL,
+      version INTEGER NOT NULL DEFAULT 1,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      deleted_at TEXT
+    );
+    CREATE INDEX IF NOT EXISTS idx_compras_empresa_fecha ON compras(empresa_id, fecha);
+
+    CREATE TABLE IF NOT EXISTS compra_items (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      uuid TEXT NOT NULL UNIQUE,
+      empresa_id TEXT NOT NULL,
+      compra_id INTEGER NOT NULL REFERENCES compras(id) ON DELETE CASCADE,
+      producto_id INTEGER REFERENCES productos(id) ON DELETE SET NULL,
+      nombre TEXT NOT NULL,
+      cantidad INTEGER NOT NULL,
+      costo_unitario REAL NOT NULL,
+      costo_anterior REAL,
+      subtotal REAL NOT NULL,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_compra_items_compra ON compra_items(compra_id);
+  `);
+
+  if (!(await existeTabla(db, 'movimientos_caja'))) {
+    await db.execAsync(`
+      CREATE TABLE movimientos_caja (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        uuid TEXT NOT NULL UNIQUE,
+        empresa_id TEXT NOT NULL,
+        turno_id INTEGER,
+        usuario_id INTEGER,
+        dispositivo_id TEXT,
+        tipo TEXT NOT NULL CHECK (tipo IN ('entrada','retiro','gasto','otra_salida','compra')),
+        monto REAL NOT NULL,
+        descripcion TEXT NOT NULL,
+        gasto_id INTEGER,
+        compra_id TEXT,
+        version INTEGER NOT NULL DEFAULT 1,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        deleted_at TEXT
+      );
+      CREATE INDEX IF NOT EXISTS idx_movimientos_caja_turno
+        ON movimientos_caja(turno_id, deleted_at);
+    `);
+    return;
+  }
+
+  const definicion = await db.getFirstAsync<{ sql: string }>(
+    `SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'movimientos_caja'`
+  );
+  const existentes = await columnasDeTabla(db, 'movimientos_caja');
+  if (definicion?.sql.includes("'compra'")) {
+    await agregarColumnas(db, 'movimientos_caja', [['compra_id', 'TEXT']]);
+    return;
+  }
+
+  await db.execAsync(`PRAGMA foreign_keys = OFF`);
+  try {
+    await db.execAsync(`
+      CREATE TABLE movimientos_caja_v12 (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        uuid TEXT NOT NULL UNIQUE,
+        empresa_id TEXT NOT NULL,
+        turno_id INTEGER,
+        usuario_id INTEGER,
+        dispositivo_id TEXT,
+        tipo TEXT NOT NULL CHECK (tipo IN ('entrada','retiro','gasto','otra_salida','compra')),
+        monto REAL NOT NULL,
+        descripcion TEXT NOT NULL,
+        gasto_id INTEGER,
+        compra_id TEXT,
+        version INTEGER NOT NULL DEFAULT 1,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        deleted_at TEXT
+      );
+      INSERT INTO movimientos_caja_v12
+        (id, uuid, empresa_id, turno_id, usuario_id, dispositivo_id, tipo, monto,
+         descripcion, gasto_id, compra_id, version, created_at, updated_at, deleted_at)
+      SELECT id, uuid, empresa_id, turno_id, usuario_id, dispositivo_id, tipo, monto,
+             descripcion, gasto_id, ${existentes.has('compra_id') ? 'compra_id' : 'NULL'},
+             version, created_at, updated_at, deleted_at
+      FROM movimientos_caja;
+      DROP TABLE movimientos_caja;
+      ALTER TABLE movimientos_caja_v12 RENAME TO movimientos_caja;
+      CREATE INDEX IF NOT EXISTS idx_movimientos_caja_turno
+        ON movimientos_caja(turno_id, deleted_at);
+    `);
+  } finally {
+    await db.execAsync(`PRAGMA foreign_keys = ON`);
+  }
+}
+
 const CATEGORIAS_DEMO: ReadonlyArray<{ nombre: string; color: string }> = [
   { nombre: 'Bebidas', color: '#0EA5E9' },
   { nombre: 'Comida', color: '#F59E0B' },
@@ -794,6 +903,7 @@ export async function migrarBase(db: SQLiteDatabase) {
     await asegurarEstructuraV8(db);
     await asegurarEstructuraV9(db);
     await asegurarEstructuraV10(db);
+    await asegurarEstructuraV12(db);
     return;
   }
 
@@ -908,6 +1018,7 @@ export async function migrarBase(db: SQLiteDatabase) {
     await asegurarEstructuraV8(db);
     await asegurarEstructuraV9(db);
     await asegurarEstructuraV10(db);
+    await asegurarEstructuraV12(db);
     await limpiarCatalogoDemo(db);
     await db.execAsync(`PRAGMA user_version = ${DATABASE_VERSION}`);
   }

@@ -578,6 +578,7 @@ async function aplicarMovimientoCaja(
     monto: number;
     descripcion: string;
     gastoId: string | null;
+    compraId: string | null;
     version: number;
     deletedAt: string | null;
   };
@@ -604,13 +605,14 @@ async function aplicarMovimientoCaja(
   await db.runAsync(
     `INSERT INTO movimientos_caja
        (uuid, empresa_id, turno_id, usuario_id, dispositivo_id, tipo, monto,
-        descripcion, gasto_id, version, deleted_at, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        descripcion, gasto_id, compra_id, version, deleted_at, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(uuid) DO UPDATE SET
        tipo = excluded.tipo,
        monto = excluded.monto,
        descripcion = excluded.descripcion,
        gasto_id = excluded.gasto_id,
+       compra_id = excluded.compra_id,
        version = excluded.version,
        deleted_at = excluded.deleted_at,
        updated_at = excluded.updated_at
@@ -624,11 +626,128 @@ async function aplicarMovimientoCaja(
     data.monto,
     data.descripcion,
     gasto?.id ?? null,
+    data.compraId ?? null,
     data.version ?? 1,
     data.deletedAt ?? null,
     cambio.updatedAt ?? ahoraIso(),
     cambio.updatedAt ?? ahoraIso()
   );
+}
+
+interface CompraSyncData {
+  id: string;
+  usuarioId: string;
+  fecha: string;
+  formaPago: string;
+  total: number;
+  version: number;
+  deletedAt: string | null;
+  items: Array<{
+    id: string;
+    productoId: string | null;
+    nombre: string;
+    cantidad: number;
+    costoUnitario: number;
+    costoAnterior: number | null;
+    subtotal: number;
+  }>;
+}
+
+async function aplicarCompra(
+  db: SQLiteDatabase,
+  cambio: CambioSync
+): Promise<boolean> {
+  const data = cambio.data as unknown as CompraSyncData;
+  const usuario = await db.getFirstAsync<{ id: number }>(
+    `SELECT id FROM usuarios WHERE uuid = ?`,
+    data.usuarioId
+  );
+  // Sin el usuario local todavía no se puede enlazar la compra; se aplaza.
+  if (!usuario) return false;
+
+  const version = data.version ?? 1;
+  const existente = await db.getFirstAsync<{ id: number; version: number }>(
+    `SELECT id, version FROM compras WHERE uuid = ?`,
+    data.id
+  );
+  if (existente && existente.version > version) return true;
+
+  const contexto = await obtenerContextoLocal(db);
+  const actualizado = cambio.updatedAt ?? ahoraIso();
+
+  await db.runAsync(
+    `INSERT INTO compras
+       (uuid, empresa_id, usuario_id, fecha, forma_pago, total, version,
+        deleted_at, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT(uuid) DO UPDATE SET
+       usuario_id = excluded.usuario_id,
+       fecha = excluded.fecha,
+       forma_pago = excluded.forma_pago,
+       total = excluded.total,
+       version = excluded.version,
+       deleted_at = excluded.deleted_at,
+       updated_at = excluded.updated_at`,
+    data.id,
+    contexto.empresaId,
+    usuario.id,
+    data.fecha,
+    data.formaPago,
+    data.total,
+    version,
+    data.deletedAt ?? null,
+    actualizado,
+    actualizado
+  );
+
+  const compra = await db.getFirstAsync<{ id: number }>(
+    `SELECT id FROM compras WHERE uuid = ?`,
+    data.id
+  );
+  if (!compra) return true;
+
+  // Los ítems se reemplazan con la foto del servidor. La compra ya movió el
+  // stock en el servidor; aquí NO se vuelve a ajustar `productos`.
+  await db.runAsync(
+    `DELETE FROM compra_items WHERE empresa_id = ? AND compra_id = ?`,
+    contexto.empresaId,
+    compra.id
+  );
+  for (const item of data.items ?? []) {
+    const producto = item.productoId
+      ? await db.getFirstAsync<{ id: number }>(
+          `SELECT id FROM productos WHERE uuid = ?`,
+          item.productoId
+        )
+      : null;
+    await db.runAsync(
+      `INSERT INTO compra_items
+         (uuid, empresa_id, compra_id, producto_id, nombre, cantidad,
+          costo_unitario, costo_anterior, subtotal, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(uuid) DO UPDATE SET
+         compra_id = excluded.compra_id,
+         producto_id = excluded.producto_id,
+         nombre = excluded.nombre,
+         cantidad = excluded.cantidad,
+         costo_unitario = excluded.costo_unitario,
+         costo_anterior = excluded.costo_anterior,
+         subtotal = excluded.subtotal,
+         updated_at = excluded.updated_at`,
+      item.id,
+      contexto.empresaId,
+      compra.id,
+      producto?.id ?? null,
+      item.nombre,
+      item.cantidad,
+      item.costoUnitario,
+      item.costoAnterior ?? null,
+      item.subtotal,
+      actualizado,
+      actualizado
+    );
+  }
+  return true;
 }
 
 async function aplicarConteoInventario(
@@ -736,6 +855,8 @@ async function aplicarCambios(
       case 'gasto':
         await aplicarGasto(db, cambio);
         return true;
+      case 'compra':
+        return aplicarCompra(db, cambio);
       case 'movimiento_caja':
         await aplicarMovimientoCaja(db, cambio);
         return true;

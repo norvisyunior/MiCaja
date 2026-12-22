@@ -21,6 +21,8 @@ export interface DatosEfectivo {
   retiros: number;
   /** Gastos operativos pagados en efectivo (movimientos tipo `gasto`). */
   gastosCaja: number;
+  /** Compras de mercancía pagadas en efectivo (movimientos tipo `compra`). */
+  comprasCaja: number;
   /** Otras salidas de efectivo registradas. */
   otrasSalidas: number;
 }
@@ -38,6 +40,7 @@ export function calcularEfectivoDesde(datos: DatosEfectivo): number {
       datos.entradas -
       datos.retiros -
       datos.gastosCaja -
+      datos.comprasCaja -
       datos.otrasSalidas
   );
 }
@@ -45,9 +48,10 @@ export function calcularEfectivoDesde(datos: DatosEfectivo): number {
 /** Dinero cobrado por medios electrónicos menos lo pagado por esa vía. */
 export function calcularDigitalDesde(
   ventasDigital: number,
-  gastosDigitales: number
+  gastosDigitales: number,
+  comprasDigitales: number = 0
 ): number {
-  return redondearCapital(ventasDigital - gastosDigitales);
+  return redondearCapital(ventasDigital - gastosDigitales - comprasDigitales);
 }
 
 export interface ProductoInventarioCapital {

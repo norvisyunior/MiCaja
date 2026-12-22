@@ -4,6 +4,8 @@ import { ahoraIso, nuevoUuid, obtenerContextoLocal } from './contexto';
 export type SyncOperationType =
   | 'venta'
   | 'anulacion'
+  | 'compra'
+  | 'compra_anulacion'
   | 'turno_apertura'
   | 'turno_cierre'
   | 'movimiento_inventario'

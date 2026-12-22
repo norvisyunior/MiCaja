@@ -4,10 +4,12 @@ import { useNavigation, useFocusEffect } from '@react-navigation/native';
 import type { NavigationProp } from '@react-navigation/native';
 import { useSQLiteContext } from 'expo-sqlite';
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
-import type { Settings, TurnoCaja } from '../types';
+import type { Producto, Settings, TurnoCaja } from '../types';
 import { resumenDia, type ResumenDia } from '../db/repos/estadisticas';
 import { turnoAbierto } from '../db/repos/turnos';
 import { obtenerSettings } from '../db/repos/settings';
+import { listarProductosActivos } from '../db/repos/catalogo';
+import { esStockBajo } from '../utils/stock';
 import { useSesion } from '../store/sesion';
 import { useSync } from '../store/sync';
 import { useTema } from '../store/tema';
@@ -58,10 +60,12 @@ export default function HomeScreen() {
   useConexionBackend(db, true);
   const enLinea = conectado === true;
   const sinConexion = conectado === false;
+  const esAdmin = usuario.rol === 'admin';
 
   const [settings, setSettings] = useState<Settings | null>(null);
   const [turno, setTurno] = useState<TurnoCaja | null>(null);
   const [resumen, setResumen] = useState<ResumenDia | null>(null);
+  const [productos, setProductos] = useState<Producto[]>([]);
   const [cargando, setCargando] = useState(true);
   const [syncAbierto, setSyncAbierto] = useState(false);
   const [syncCompletado, setSyncCompletado] = useState(false);
@@ -71,14 +75,16 @@ export default function HomeScreen() {
   useFocusEffect(
     useCallback(() => {
       (async () => {
-        const [conf, t, r] = await Promise.all([
+        const [conf, t, r, prods] = await Promise.all([
           obtenerSettings(db),
           turnoAbierto(db, usuario.id),
           resumenDia(db, inicioDiaISO(), finDiaISO()),
+          listarProductosActivos(db),
         ]);
         setSettings(conf);
         setTurno(t);
         setResumen(r);
+        setProductos(prods);
         setCargando(false);
         entrada.setValue(0);
         Animated.timing(entrada, { toValue: 1, duration: 400, useNativeDriver: true }).start();
@@ -97,25 +103,28 @@ export default function HomeScreen() {
   const digital = resumen?.digital ?? 0;
   const cobrado = efectivo + digital;
   const proporcionEfectivo = cobrado > 0 ? (efectivo / cobrado) * 100 : 0;
+  const productosStockBajo = productos.filter(esStockBajo);
 
   const accesos = ([
     { icono: 'history', etiqueta: 'Historial', destino: 'Historial' },
-    { icono: 'warehouse', etiqueta: 'Inventario', destino: 'Productos' },
+    { icono: 'warehouse', etiqueta: 'Inventario', destino: 'Productos', soloAdmin: true },
     { icono: 'sync', etiqueta: 'Sincronización', destino: 'Sincronizar' },
-  ] as Acceso[]);
+  ] as Acceso[]).filter((acceso) => !acceso.soloAdmin || esAdmin);
 
   async function sincronizarAhora() {
     setSyncCompletado(false);
     try {
       await sincronizar(db);              // valida token/device y lanza ErrorApi si hace falta
-      const [conf, t, r] = await Promise.all([
+      const [conf, t, r, prods] = await Promise.all([
         obtenerSettings(db),
         turnoAbierto(db, usuario.id),
         resumenDia(db, inicioDiaISO(), finDiaISO()),
+        listarProductosActivos(db),
       ]);
       setSettings(conf);
       setTurno(t);
       setResumen(r);
+      setProductos(prods);
       setSyncCompletado(true);
     } catch {
       // No hacer setSyncCompletado(true); la UI quedará con el estado de error
@@ -248,6 +257,29 @@ export default function HomeScreen() {
                 />
               ))}
             </View>
+
+            {esAdmin && productosStockBajo.length > 0 ? (
+              <Pressable
+                onPress={() => navigation.navigate('Productos')}
+                accessibilityRole="button"
+                accessibilityLabel={`${productosStockBajo.length} ${
+                  productosStockBajo.length === 1 ? 'producto' : 'productos'
+                } con stock bajo. Revisar inventario`}
+                style={({ pressed }) => [
+                  styles.alertaStock,
+                  { backgroundColor: colores.peligroSuave, borderColor: colores.peligro },
+                  pressed && { opacity: 0.8 },
+                ]}
+              >
+                <MaterialIcons name="warning" size={18} color={colores.peligro} />
+                <Text style={[styles.alertaStockTexto, { color: colores.peligro }]}>
+                  {productosStockBajo.length === 1
+                    ? '1 producto con stock bajo'
+                    : `${productosStockBajo.length} productos con stock bajo`}
+                </Text>
+                <MaterialIcons name="chevron-right" size={20} color={colores.peligro} />
+              </Pressable>
+            ) : null}
 
             <Gradiente colores={gradientes.cta} estilo={styles.hero}>
               <View pointerEvents="none" style={styles.heroBrilloUno} />
@@ -564,6 +596,20 @@ const styles = StyleSheet.create({
   acciones: {
     flexDirection: 'row',
     gap: spacing.sm,
+  },
+  alertaStock: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    borderWidth: 1,
+    borderRadius: radius.md,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+  },
+  alertaStockTexto: {
+    flex: 1,
+    fontSize: typography.cuerpoChico,
+    fontFamily: fuentes.semibold,
   },
   hero: {
     borderRadius: 24,

@@ -1,6 +1,8 @@
 import type { PoolClient } from 'pg';
 import { z } from 'zod';
 import {
+  compraAnulacionInputSchema,
+  compraInputSchema,
   conteoInventarioInputSchema,
   gastoInputSchema,
   movimientoCajaInputSchema,
@@ -174,6 +176,29 @@ async function exigirUsuarioDeEmpresa(
   );
   if (!fila.rowCount) {
     throw new ApiError(422, 'USUARIO_INVALIDO', 'El usuario no pertenece a este negocio.');
+  }
+}
+
+/**
+ * Solo administradores/propietarios activos pueden registrar compras de
+ * mercancía y sus anulaciones.
+ */
+async function exigirUsuarioGestorDeEmpresa(
+  client: PoolClient,
+  empresaId: string,
+  usuarioId: string
+): Promise<void> {
+  const fila = await client.query<{ rol: string; activo: boolean }>(
+    `select rol::text as rol, activo from usuarios
+     where empresa_id = $1 and id = $2 and deleted_at is null`,
+    [empresaId, usuarioId]
+  );
+  const usuario = fila.rows[0];
+  if (!usuario || !usuario.activo) {
+    throw new ApiError(422, 'USUARIO_INVALIDO', 'El usuario no es un administrador activo de este negocio.');
+  }
+  if (usuario.rol !== 'propietario' && usuario.rol !== 'admin') {
+    throw new ApiError(403, 'ROL_INSUFICIENTE', 'Solo un administrador puede registrar compras.');
   }
 }
 
@@ -847,6 +872,233 @@ async function aplicarGastoUpsert(
   return resultado.rows[0] ?? { id: data.id, ignorado: true };
 }
 
+async function aplicarCompra(
+  client: PoolClient,
+  empresaId: string,
+  deviceId: string,
+  payload: unknown
+): Promise<unknown> {
+  const data = compraInputSchema.parse(payload);
+  await exigirUsuarioGestorDeEmpresa(client, empresaId, data.usuarioId);
+
+  const existente = await client.query<{ id: string }>(
+    `select id from compras where empresa_id = $1 and id = $2`,
+    [empresaId, data.id]
+  );
+  if (existente.rowCount) {
+    return { compraId: data.id, idempotente: true };
+  }
+
+  const productoIds = data.items.map((item) => item.productoId);
+  if (new Set(productoIds).size !== productoIds.length) {
+    throw new ApiError(422, 'PRODUCTO_DUPLICADO', 'Un producto no puede repetirse en la compra.');
+  }
+
+  const productos = await client.query<{
+    id: string;
+    costo_unitario: string | null;
+  }>(
+    `select id, costo_unitario from productos
+     where empresa_id = $1 and id = any($2::uuid[]) and deleted_at is null
+     for update`,
+    [empresaId, productoIds]
+  );
+  const porId = new Map(productos.rows.map((fila) => [fila.id, fila]));
+  const faltantes = productoIds.filter((id) => !porId.has(id));
+  if (faltantes.length > 0) {
+    throw new ApiError(422, 'PRODUCTO_INVALIDO', 'El producto no pertenece a este negocio.', {
+      ids: faltantes,
+    });
+  }
+
+  let sumaSubtotales = 0;
+  for (const item of data.items) {
+    const esperado = redondear(item.cantidad * item.costoUnitario);
+    if (Math.abs(esperado - item.subtotal) > 0.01) {
+      throw new ApiError(422, 'SUBTOTAL_INCONSISTENTE');
+    }
+    sumaSubtotales = redondear(sumaSubtotales + item.subtotal);
+  }
+  if (Math.abs(sumaSubtotales - data.total) > 0.01) {
+    throw new ApiError(422, 'TOTAL_INCONSISTENTE');
+  }
+
+  await client.query(
+    `insert into compras
+       (id, empresa_id, usuario_id, fecha, forma_pago, total)
+     values ($1, $2, $3, $4, $5, $6)`,
+    [data.id, empresaId, data.usuarioId, data.fecha, data.formaPago, data.total]
+  );
+
+  for (const item of data.items) {
+    const producto = porId.get(item.productoId)!;
+    const costoAnterior =
+      producto.costo_unitario === null ? null : Number(producto.costo_unitario);
+
+    await client.query(
+      `insert into compra_items
+         (id, empresa_id, compra_id, producto_id, nombre, cantidad,
+          costo_unitario, costo_anterior, subtotal)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+      [
+        item.id,
+        empresaId,
+        data.id,
+        item.productoId,
+        item.nombre,
+        item.cantidad,
+        item.costoUnitario,
+        costoAnterior,
+        item.subtotal,
+      ]
+    );
+
+    await client.query(
+      `insert into movimientos_inventario
+         (empresa_id, producto_id, tipo, cantidad, referencia_tipo, referencia_id,
+          usuario_id, dispositivo_id)
+       values ($1, $2, 'entrada', $3, 'compra', $4, $5, $6)`,
+      [
+        empresaId,
+        item.productoId,
+        item.cantidad,
+        data.id,
+        data.usuarioId,
+        deviceId,
+      ]
+    );
+
+    await client.query(
+      `update productos
+       set stock_actual = stock_actual + $3, costo_unitario = $4,
+           version = version + 1, updated_at = now()
+       where empresa_id = $1 and id = $2`,
+      [empresaId, item.productoId, item.cantidad, item.costoUnitario]
+    );
+  }
+
+  return { compraId: data.id, total: data.total };
+}
+
+async function aplicarCompraAnulacion(
+  client: PoolClient,
+  empresaId: string,
+  deviceId: string,
+  payload: unknown
+): Promise<unknown> {
+  const data = compraAnulacionInputSchema.parse(payload);
+  await exigirUsuarioGestorDeEmpresa(client, empresaId, data.usuarioId);
+
+  const compra = await client.query<{ id: string; deleted_at: Date | null }>(
+    `select id, deleted_at from compras where empresa_id = $1 and id = $2`,
+    [empresaId, data.compraId]
+  );
+  if (!compra.rowCount) {
+    throw new ApiError(404, 'COMPRA_NO_ENCONTRADA');
+  }
+  if (compra.rows[0].deleted_at) {
+    return { compraId: data.compraId, idempotente: true };
+  }
+
+  const items = await client.query<{
+    producto_id: string;
+    cantidad: number;
+    costo_unitario: string;
+    costo_anterior: string | null;
+  }>(
+    `select producto_id, cantidad, costo_unitario, costo_anterior
+     from compra_items
+     where empresa_id = $1 and compra_id = $2
+     order by id`,
+    [empresaId, data.compraId]
+  );
+
+  const productoIds = [...new Set(items.rows.map((item) => item.producto_id))];
+  const productos = await client.query<{ id: string; stock_actual: string }>(
+    `select id, stock_actual from productos
+     where empresa_id = $1 and id = any($2::uuid[])
+     for update`,
+    [empresaId, productoIds]
+  );
+  const stockPorId = new Map(
+    productos.rows.map((fila) => [fila.id, Number(fila.stock_actual)])
+  );
+  const requerido = new Map<string, number>();
+  for (const item of items.rows) {
+    const cantidad = Number(item.cantidad);
+    requerido.set(
+      item.producto_id,
+      (requerido.get(item.producto_id) ?? 0) + cantidad
+    );
+  }
+  for (const [productoId, cantidad] of requerido) {
+    const stock = stockPorId.get(productoId);
+    if (stock === undefined) {
+      throw new ApiError(422, 'PRODUCTO_INVALIDO', 'El producto de la compra ya no existe.');
+    }
+    if (stock < cantidad) {
+      throw new ApiError(
+        422,
+        'STOCK_INSUFICIENTE',
+        'No hay stock suficiente para anular esta compra.'
+      );
+    }
+  }
+
+  for (const item of items.rows) {
+    const cantidad = Number(item.cantidad);
+    const costoUnitario = Number(item.costo_unitario);
+    const costoAnterior =
+      item.costo_anterior === null ? null : Number(item.costo_anterior);
+
+    await client.query(
+      `update productos
+       set stock_actual = stock_actual - $3,
+           costo_unitario = case
+             when costo_unitario is not null
+               and abs(costo_unitario - $4::numeric) < 0.0001
+               then $5::numeric
+             else costo_unitario
+           end,
+           version = version + 1,
+           updated_at = now()
+       where empresa_id = $1 and id = $2`,
+      [empresaId, item.producto_id, cantidad, costoUnitario, costoAnterior]
+    );
+
+    await client.query(
+      `insert into movimientos_inventario
+         (empresa_id, producto_id, tipo, cantidad, referencia_tipo, referencia_id,
+          usuario_id, dispositivo_id)
+       values ($1, $2, 'salida', $3, 'compra', $4, $5, $6)`,
+      [
+        empresaId,
+        item.producto_id,
+        -cantidad,
+        data.compraId,
+        data.usuarioId,
+        deviceId,
+      ]
+    );
+  }
+
+  await client.query(
+    `update movimientos_caja
+     set deleted_at = now(), version = version + 1, updated_at = now()
+     where empresa_id = $1 and compra_id = $2 and deleted_at is null`,
+    [empresaId, data.compraId]
+  );
+
+  await client.query(
+    `update compras
+     set deleted_at = now(), version = version + 1, updated_at = now()
+     where empresa_id = $1 and id = $2`,
+    [empresaId, data.compraId]
+  );
+
+  return { compraId: data.compraId, anulada: true };
+}
+
 async function aplicarMovimientoCajaUpsert(
   client: PoolClient,
   empresaId: string,
@@ -857,13 +1109,14 @@ async function aplicarMovimientoCajaUpsert(
   const resultado = await client.query<{ id: string }>(
     `insert into movimientos_caja
        (id, empresa_id, turno_id, usuario_id, dispositivo_id, tipo, monto,
-        descripcion, gasto_id, version, deleted_at)
-     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+        descripcion, gasto_id, compra_id, version, deleted_at)
+     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
      on conflict (empresa_id, id) do update set
        tipo = excluded.tipo,
        monto = excluded.monto,
        descripcion = excluded.descripcion,
        gasto_id = excluded.gasto_id,
+       compra_id = excluded.compra_id,
        version = excluded.version,
        deleted_at = excluded.deleted_at,
        updated_at = now()
@@ -879,6 +1132,7 @@ async function aplicarMovimientoCajaUpsert(
       data.monto,
       data.descripcion,
       data.gastoId ?? null,
+      data.compraId ?? null,
       data.version,
       data.deletedAt ?? null,
     ]
@@ -968,6 +1222,12 @@ export async function aplicarOperacion(
     case 'gasto_upsert':
       await exigirGestorDispositivo(client, input.empresaId, input.deviceId);
       return aplicarGastoUpsert(client, input.empresaId, input.payload);
+    case 'compra':
+      await exigirGestorDispositivo(client, input.empresaId, input.deviceId);
+      return aplicarCompra(client, input.empresaId, input.deviceId, input.payload);
+    case 'compra_anulacion':
+      await exigirGestorDispositivo(client, input.empresaId, input.deviceId);
+      return aplicarCompraAnulacion(client, input.empresaId, input.deviceId, input.payload);
     case 'movimiento_caja_upsert':
       await exigirGestorDispositivo(client, input.empresaId, input.deviceId);
       return aplicarMovimientoCajaUpsert(

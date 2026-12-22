@@ -397,6 +397,7 @@ export default function CierreScreen({
                       valor={formatearDinero(resumen.desglose.digital_total ?? 0, simbolo)}
                     />
                     <Fila etiqueta="Devoluciones en efectivo" valor={`− ${formatearDinero(resumen.devolucionesEfectivo, simbolo)}`} />
+                    <Fila etiqueta="Compras pagadas en efectivo" valor={`− ${formatearDinero(resumen.comprasCaja, simbolo)}`} />
                     <Fila etiqueta="Efectivo esperado" valor={formatearDinero(resumen.efectivoEsperado, simbolo)} destacado />
                   </View>
 
@@ -648,6 +649,7 @@ export default function CierreScreen({
                     />
                     <Fila etiqueta="Cantidad de ventas" valor={String(resumen.cantidadVentas)} />
                     <Fila etiqueta="Cobrado en efectivo" valor={formatearDinero(resumen.ventasEfectivo, simbolo)} />
+                    <Fila etiqueta="Compras pagadas en efectivo" valor={`− ${formatearDinero(resumen.comprasCaja, simbolo)}`} />
                     {resumen.pagos
                       .filter((p) => p.formaPago !== 'efectivo')
                       .map((p) => (

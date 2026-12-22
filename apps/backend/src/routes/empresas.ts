@@ -50,6 +50,8 @@ const TABLAS_DATOS_EMPRESA = [
   'conteos_inventario',
   'movimientos_caja',
   'gastos',
+  'compra_items',
+  'compras',
   'sync_operations',
   'turnos_caja',
   'invitaciones',

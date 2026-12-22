@@ -9,17 +9,19 @@ import type { Settings } from '../types';
 import {
   resumenDia,
   topProductos,
+  ventasPorDia,
+  ventasPorForma,
   type ResumenDia,
   type VentaPorDia,
   type VentaPorForma,
   type TopProducto,
 } from '../db/repos/estadisticas';
-import { listarVentas } from '../db/repos/ventas';
 import { obtenerSettings } from '../db/repos/settings';
 import { useTema } from '../store/tema';
 import { useSync } from '../store/sync';
 import {
   Boton,
+  Campo,
   Encabezado,
   EstadoCarga,
   Pantalla,
@@ -31,21 +33,24 @@ import { Barras, BarraApilada } from '../components/Graficos';
 import { fuentes, radius, spacing, typography } from '../theme';
 import { NOMBRES_FORMA_PAGO } from '../utils/calculos';
 import {
+  claveDiaLocal,
   formatearDinero,
   inicioDiaISO,
   finDiaISO,
   inicioSemanaISO,
   inicioMesISO,
-  claveDiaLocal,
+  rangoDiaLocalDesdeTexto,
 } from '../utils/fechas';
 import type { ParamListRaiz, ParamListTabs } from '../navigation';
 
-type Rango = 'hoy' | 'semana' | 'mes';
+type Rango = 'hoy' | 'semana' | 'mes' | 'todo' | 'fecha';
 
 const RANGOS: { id: Rango; etiqueta: string }[] = [
   { id: 'hoy', etiqueta: 'Diario' },
   { id: 'semana', etiqueta: 'Semanal' },
   { id: 'mes', etiqueta: 'Mensual' },
+  { id: 'todo', etiqueta: 'Totales' },
+  { id: 'fecha', etiqueta: 'Fecha' },
 ];
 
 const COLORES_FORMA: Record<string, string> = {
@@ -58,6 +63,28 @@ const COLORES_FORMA: Record<string, string> = {
 
 const DIAS = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'];
 
+function datosBarrasPorMes(porDia: VentaPorDia[]): { etiqueta: string; valor: number; max: boolean }[] {
+  if (porDia.length === 0) return [{ etiqueta: '—', valor: 0, max: false }];
+  const meses = new Map<string, { etiqueta: string; valor: number }>();
+  for (const d of porDia) {
+    const clave = d.dia.slice(0, 7);
+    const fecha = new Date(`${clave}-01T12:00:00`);
+    const etiqueta = fecha.toLocaleDateString('es-CU', { month: 'short' });
+    const fila = meses.get(clave) ?? { etiqueta, valor: 0 };
+    fila.valor += d.total;
+    meses.set(clave, fila);
+  }
+  const filas = [...meses.entries()]
+    .sort((a, b) => a[0].localeCompare(b[0]))
+    .map(([, v]) => v);
+  const maxValor = Math.max(...filas.map((f) => f.valor), 1);
+  return filas.map((f) => ({
+    etiqueta: f.etiqueta,
+    valor: f.valor,
+    max: f.valor === maxValor,
+  }));
+}
+
 export default function ResumenScreen() {
   const db = useSQLiteContext();
   const ultimaSync = useSync((s) => s.ultimaSync);
@@ -65,6 +92,7 @@ export default function ResumenScreen() {
   const navigation = useNavigation<NavigationProp<ParamListRaiz & ParamListTabs>>();
 
   const [rango, setRango] = useState<Rango>('hoy');
+  const [fechaTexto, setFechaTexto] = useState(() => claveDiaLocal());
   const [settings, setSettings] = useState<Settings | null>(null);
   const [resumen, setResumen] = useState<ResumenDia | null>(null);
   const [porDia, setPorDia] = useState<VentaPorDia[]>([]);
@@ -72,59 +100,49 @@ export default function ResumenScreen() {
   const [tops, setTops] = useState<TopProducto[]>([]);
   const [cargando, setCargando] = useState(true);
 
+  const fechaValida = rango !== 'fecha' || rangoDiaLocalDesdeTexto(fechaTexto) !== null;
+
   useFocusEffect(
     useCallback(() => {
       let activo = true;
+      const rangoFecha = rango === 'fecha' ? rangoDiaLocalDesdeTexto(fechaTexto) : null;
+      if (rango === 'fecha' && !rangoFecha) {
+        return () => {
+          activo = false;
+        };
+      }
       (async () => {
         const [desde, hasta] =
           rango === 'hoy'
             ? ([inicioDiaISO(), finDiaISO()] as const)
             : rango === 'semana'
               ? ([inicioSemanaISO(), finDiaISO()] as const)
-              : ([inicioMesISO(), finDiaISO()] as const);
+              : rango === 'mes'
+                ? ([inicioMesISO(), finDiaISO()] as const)
+                : rango === 'fecha'
+                  ? ([rangoFecha!.desde, rangoFecha!.hasta] as const)
+                  : ([new Date(0).toISOString(), finDiaISO()] as const);
 
-        const [conf, r, ventas, top] = await Promise.all([
+        const [conf, r, dias, formas, top] = await Promise.all([
           obtenerSettings(db),
           resumenDia(db, desde, hasta),
-          listarVentas(db, desde, hasta),
+          ventasPorDia(db, desde, hasta),
+          ventasPorForma(db, desde, hasta),
           topProductos(db, desde, hasta, 5),
         ]);
         if (!activo) return;
 
-        const validas = ventas.filter((v) => !v.anulada);
-        const diasMap = new Map<string, VentaPorDia>();
-        const formasMap = new Map<string, VentaPorForma>();
-        for (const venta of validas) {
-          const dia = claveDiaLocal(new Date(venta.fechaIso));
-          const diaFila = diasMap.get(dia) ?? { dia, ventas: 0, total: 0 };
-          diaFila.ventas += 1;
-          diaFila.total += venta.total;
-          diasMap.set(dia, diaFila);
-
-          const forma = venta.formaPago;
-          const formaFila = formasMap.get(forma) ?? {
-            formaPago: forma,
-            ventas: 0,
-            total: 0,
-          };
-          formaFila.ventas += 1;
-          formaFila.total += venta.total;
-          formasMap.set(forma, formaFila);
-        }
-
         setSettings(conf);
         setResumen(r);
-        setPorDia([...diasMap.values()].sort((a, b) => a.dia.localeCompare(b.dia)));
-        setPorForma(
-          [...formasMap.values()].sort((a, b) => b.total - a.total)
-        );
+        setPorDia(dias);
+        setPorForma(formas);
         setTops(top);
         setCargando(false);
       })().catch(() => activo && setCargando(false));
       return () => {
         activo = false;
       };
-    }, [db, rango, ultimaSync])
+    }, [db, rango, fechaTexto, ultimaSync])
   );
 
   if (cargando || !resumen) {
@@ -139,19 +157,21 @@ export default function ResumenScreen() {
   }
 
   const simbolo = settings?.simboloMoneda ?? '$';
-  const totales = porDia.reduce((a, d) => a + d.total, 0);
-  const ventasTotal = porDia.reduce((a, d) => a + d.ventas, 0);
+  const totales = resumen.ingresos;
+  const ventasTotal = resumen.ventas;
   const datosBarras =
-    porDia.length > 0
-      ? porDia.map((d) => {
-          const fecha = new Date(`${d.dia}T12:00:00`);
-          return {
-            etiqueta: DIAS[fecha.getDay()],
-            valor: d.total,
-            max: d.total === Math.max(...porDia.map((x) => x.total)),
-          };
-        })
-      : [{ etiqueta: '—', valor: 0, max: false }];
+    rango === 'todo'
+      ? datosBarrasPorMes(porDia)
+      : porDia.length > 0
+        ? porDia.map((d) => {
+            const fecha = new Date(`${d.dia}T12:00:00`);
+            return {
+              etiqueta: DIAS[fecha.getDay()],
+              valor: d.total,
+              max: d.total === Math.max(...porDia.map((x) => x.total)),
+            };
+          })
+        : [{ etiqueta: '—', valor: 0, max: false }];
 
   const segmentos = porForma.map((f) => ({
     etiqueta: f.formaPago,
@@ -159,8 +179,17 @@ export default function ResumenScreen() {
     color: COLORES_FORMA[f.formaPago] ?? colores.primario,
   }));
 
+  const fechaLegible = fechaTexto.trim().split('-').reverse().join('/');
   const tituloPeriodo =
-    rango === 'hoy' ? 'Ventas del día' : rango === 'semana' ? 'Ventas de la semana' : 'Ventas del mes';
+    rango === 'hoy'
+      ? 'Ventas del día'
+      : rango === 'semana'
+        ? 'Ventas de la semana'
+        : rango === 'mes'
+          ? 'Ventas del mes'
+          : rango === 'fecha'
+            ? `Ventas del ${fechaLegible}`
+            : 'Ventas totales';
 
   return (
     <Pantalla>
@@ -172,6 +201,24 @@ export default function ResumenScreen() {
           showsVerticalScrollIndicator={false}
         >
           <Segmentado opciones={RANGOS} valor={rango} onCambio={setRango} />
+
+          {rango === 'fecha' ? (
+            <Tarjeta>
+              <Campo
+                etiqueta="Fecha específica"
+                valor={fechaTexto}
+                onChange={setFechaTexto}
+                placeholder="AAAA-MM-DD"
+                teclado="numeric"
+                maxLength={10}
+              />
+              {!fechaValida ? (
+                <Text style={[styles.tarjetaSub, { color: colores.peligro, marginTop: spacing.xs }]}>
+                  Usa el formato AAAA-MM-DD.
+                </Text>
+              ) : null}
+            </Tarjeta>
+          ) : null}
 
           <Tarjeta>
             <Text style={[styles.tarjetaTitulo, { color: colores.texto }]}>{tituloPeriodo}</Text>

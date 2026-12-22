@@ -21,6 +21,7 @@ describe('calcularEfectivoDesde', () => {
     entradas: 0,
     retiros: 0,
     gastosCaja: 0,
+    comprasCaja: 0,
     otrasSalidas: 0,
   };
 
@@ -44,6 +45,10 @@ describe('calcularEfectivoDesde', () => {
     ).toBe(1350);
   });
 
+  it('resta las compras de mercancía pagadas en efectivo', () => {
+    expect(calcularEfectivoDesde({ ...base, comprasCaja: 300 })).toBe(1200);
+  });
+
   it('combina todos los conceptos en el saldo final', () => {
     expect(
       calcularEfectivoDesde({
@@ -52,9 +57,10 @@ describe('calcularEfectivoDesde', () => {
         entradas: 200,
         retiros: 100,
         gastosCaja: 50,
+        comprasCaja: 75,
         otrasSalidas: 25,
       })
-    ).toBe(1525);
+    ).toBe(1450);
   });
 });
 
@@ -66,6 +72,11 @@ describe('calcularDigitalDesde', () => {
 
   it('puede quedar negativo si se pagó más de lo cobrado por esa vía', () => {
     expect(calcularDigitalDesde(100, 250)).toBe(-150);
+  });
+
+  it('resta las compras de mercancía pagadas por vía digital', () => {
+    expect(calcularDigitalDesde(3000, 200, 500)).toBe(2300);
+    expect(calcularDigitalDesde(100, 0, 250)).toBe(-150);
   });
 });
 
@@ -160,6 +171,7 @@ describe('composición del capital comercial', () => {
       entradas: 100,
       retiros: 50,
       gastosCaja: 30,
+      comprasCaja: 0,
       otrasSalidas: 20,
     });
     const digital = calcularDigitalDesde(1200, 150);
@@ -187,6 +199,7 @@ describe('composición del capital comercial', () => {
         entradas: 0,
         retiros: 0,
         gastosCaja: 0,
+        comprasCaja: 0,
         otrasSalidas: 0,
       }) + calcularDigitalDesde(0, 0);
     const conInyeccion =
@@ -196,6 +209,7 @@ describe('composición del capital comercial', () => {
         entradas: 500,
         retiros: 0,
         gastosCaja: 0,
+        comprasCaja: 0,
         otrasSalidas: 0,
       }) + calcularDigitalDesde(0, 0);
     expect(conInyeccion - sinInyeccion).toBe(500);

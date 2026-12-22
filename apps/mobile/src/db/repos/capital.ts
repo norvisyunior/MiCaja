@@ -60,8 +60,10 @@ export interface ResumenCapital extends ValorInventario {
   entradasCapital: number;
   retirosCapital: number;
   gastosCaja: number;
+  comprasCaja: number;
   otrasSalidas: number;
   gastosDigitales: number;
+  comprasDigitales: number;
   porFormaDigital: { formaPago: string; total: number }[];
   productos: ProductoInventarioCapital[];
 }
@@ -75,6 +77,7 @@ interface FilaMovimientoCapital {
   monto: number;
   descripcion: string;
   gasto_id: number | null;
+  compra_id: string | null;
   version: number;
   deleted_at: string | null;
   created_at: string;
@@ -95,6 +98,7 @@ const A_MOVIMIENTO_CAPITAL = (f: FilaMovimientoCapital): MovimientoCapital => ({
   monto: f.monto,
   descripcion: f.descripcion,
   gastoId: f.gasto_id,
+  compraId: f.compra_id,
   version: f.version,
   deletedAt: f.deleted_at,
   createdAt: f.created_at,
@@ -148,6 +152,7 @@ async function leerDatosEfectivo(
     entradas: totalTipo('entrada'),
     retiros: totalTipo('retiro'),
     gastosCaja: totalTipo('gasto'),
+    comprasCaja: totalTipo('compra'),
     otrasSalidas: totalTipo('otra_salida'),
   };
 }
@@ -156,6 +161,36 @@ async function leerDatosEfectivo(
 export async function calcularEfectivoLocal(db: SQLiteDatabase): Promise<number> {
   const contexto = await obtenerContextoLocal(db);
   return calcularEfectivoDesde(await leerDatosEfectivo(db, contexto.empresaId));
+}
+
+/** Dinero digital disponible: cobros electrónicos menos gastos y compras digitales. */
+export async function calcularDigitalLocal(db: SQLiteDatabase): Promise<number> {
+  const contexto = await obtenerContextoLocal(db);
+  const empresaId = contexto.empresaId;
+  const [ventas, gastos, compras] = await Promise.all([
+    db.getFirstAsync<{ digital: number }>(
+      `SELECT COALESCE(SUM(monto_digital), 0) AS digital
+       FROM ventas WHERE empresa_id = ? AND anulada = 0`,
+      empresaId
+    ),
+    db.getFirstAsync<{ total: number }>(
+      `SELECT COALESCE(SUM(monto), 0) AS total
+       FROM gastos
+       WHERE empresa_id = ? AND deleted_at IS NULL AND forma_pago <> 'efectivo'`,
+      empresaId
+    ),
+    db.getFirstAsync<{ total: number }>(
+      `SELECT COALESCE(SUM(total), 0) AS total
+       FROM compras
+       WHERE empresa_id = ? AND deleted_at IS NULL AND forma_pago = 'digital'`,
+      empresaId
+    ),
+  ]);
+  return calcularDigitalDesde(
+    ventas?.digital ?? 0,
+    gastos?.total ?? 0,
+    compras?.total ?? 0
+  );
 }
 
 async function leerProductosInventario(
@@ -199,8 +234,14 @@ export async function calcularCapitalLocal(
   const contexto = await obtenerContextoLocal(db);
   const empresaId = contexto.empresaId;
 
-  const [datosEfectivo, digitalFila, gastosDigitalesFila, porForma, productos] =
-    await Promise.all([
+  const [
+    datosEfectivo,
+    digitalFila,
+    gastosDigitalesFila,
+    comprasDigitalesFila,
+    porForma,
+    productos,
+  ] = await Promise.all([
       leerDatosEfectivo(db, empresaId),
       db.getFirstAsync<{ digital: number }>(
         `SELECT COALESCE(SUM(monto_digital), 0) AS digital
@@ -211,6 +252,12 @@ export async function calcularCapitalLocal(
         `SELECT COALESCE(SUM(monto), 0) AS total
          FROM gastos
          WHERE empresa_id = ? AND deleted_at IS NULL AND forma_pago <> 'efectivo'`,
+        empresaId
+      ),
+      db.getFirstAsync<{ total: number }>(
+        `SELECT COALESCE(SUM(total), 0) AS total
+         FROM compras
+         WHERE empresa_id = ? AND deleted_at IS NULL AND forma_pago = 'digital'`,
         empresaId
       ),
       db.getAllAsync<{ formaPago: string; total: number }>(
@@ -227,8 +274,9 @@ export async function calcularCapitalLocal(
 
   const ventasDigital = digitalFila?.digital ?? 0;
   const gastosDigitales = gastosDigitalesFila?.total ?? 0;
+  const comprasDigitales = comprasDigitalesFila?.total ?? 0;
   const efectivo = calcularEfectivoDesde(datosEfectivo);
-  const digital = calcularDigitalDesde(ventasDigital, gastosDigitales);
+  const digital = calcularDigitalDesde(ventasDigital, gastosDigitales, comprasDigitales);
   const inventario = valorarInventario(productos);
 
   return {
@@ -241,8 +289,10 @@ export async function calcularCapitalLocal(
     entradasCapital: redondearCapital(datosEfectivo.entradas),
     retirosCapital: redondearCapital(datosEfectivo.retiros),
     gastosCaja: redondearCapital(datosEfectivo.gastosCaja),
+    comprasCaja: redondearCapital(datosEfectivo.comprasCaja),
     otrasSalidas: redondearCapital(datosEfectivo.otrasSalidas),
     gastosDigitales: redondearCapital(gastosDigitales),
+    comprasDigitales: redondearCapital(comprasDigitales),
     porFormaDigital: porForma.map((fila) => ({
       formaPago: fila.formaPago,
       total: redondearCapital(fila.total),
@@ -261,7 +311,7 @@ export async function listarMovimientosCapital(
   const contexto = await obtenerContextoLocal(db);
   const filas = await db.getAllAsync<FilaMovimientoCapital>(
     `SELECT m.id, m.uuid, m.turno_id, m.usuario_id, m.tipo, m.monto,
-            m.descripcion, m.gasto_id, m.version, m.deleted_at, m.created_at,
+            m.descripcion, m.gasto_id, m.compra_id, m.version, m.deleted_at, m.created_at,
             u.nombre AS usuario_nombre
      FROM movimientos_caja m
      LEFT JOIN usuarios u ON u.id = m.usuario_id
@@ -283,6 +333,7 @@ export interface ResumenEfectivoPeriodo {
   inyecciones: number;
   extracciones: number;
   gastosCaja: number;
+  comprasCaja: number;
   otrasSalidas: number;
   fondoInicial: number;
 }
@@ -332,6 +383,7 @@ export async function resumenEfectivoPeriodo(
     inyecciones: redondearCapital(totalTipo('entrada')),
     extracciones: redondearCapital(totalTipo('retiro')),
     gastosCaja: redondearCapital(totalTipo('gasto')),
+    comprasCaja: redondearCapital(totalTipo('compra')),
     otrasSalidas: redondearCapital(totalTipo('otra_salida')),
     fondoInicial: redondearCapital(fondos?.total ?? 0),
   };
@@ -340,6 +392,7 @@ export async function resumenEfectivoPeriodo(
 export interface ResumenDigitalPeriodo {
   cobros: number;
   gastos: number;
+  compras: number;
   porForma: { formaPago: string; total: number }[];
 }
 
@@ -370,6 +423,16 @@ export async function resumenDigitalPeriodo(
     hasta
   );
 
+  const compras = await db.getFirstAsync<{ total: number }>(
+    `SELECT COALESCE(SUM(total), 0) AS total
+     FROM compras
+     WHERE empresa_id = ? AND deleted_at IS NULL AND forma_pago = 'digital'
+       AND fecha >= ? AND fecha < ?`,
+    empresaId,
+    desde,
+    hasta
+  );
+
   const porForma = await db.getAllAsync<{ formaPago: string; total: number }>(
     `SELECT forma_pago AS formaPago, COALESCE(SUM(monto_digital), 0) AS total
      FROM ventas
@@ -385,6 +448,7 @@ export async function resumenDigitalPeriodo(
   return {
     cobros: redondearCapital(cobros?.digital ?? 0),
     gastos: redondearCapital(gastos?.total ?? 0),
+    compras: redondearCapital(compras?.total ?? 0),
     porForma: porForma.map((fila) => ({
       formaPago: fila.formaPago,
       total: redondearCapital(fila.total),
@@ -489,8 +553,19 @@ export async function listarFlujosDigital(
      FROM gastos g
      WHERE g.empresa_id = ? AND g.deleted_at IS NULL AND g.forma_pago <> 'efectivo'
        AND g.fecha >= ? AND g.fecha < ?
+     UNION ALL
+     SELECT 'compra:' || COALESCE(c.uuid, 'id:' || c.id) AS clave, 'compra' AS tipo,
+            c.total AS monto, 'Compra de mercancía' AS descripcion, c.fecha AS fecha,
+            u.nombre AS usuario_nombre
+     FROM compras c
+     LEFT JOIN usuarios u ON u.id = c.usuario_id
+     WHERE c.empresa_id = ? AND c.deleted_at IS NULL AND c.forma_pago = 'digital'
+       AND c.fecha >= ? AND c.fecha < ?
      ORDER BY fecha DESC
      LIMIT ?`,
+    empresaId,
+    desde,
+    hasta,
     empresaId,
     desde,
     hasta,
@@ -530,7 +605,7 @@ export async function evolucionCapital(
   const contexto = await obtenerContextoLocal(db);
   const empresaId = contexto.empresaId;
 
-  const [semillas, ventas, gastos, movimientos] = await Promise.all([
+  const [semillas, ventas, gastos, comprasDigitales, movimientos] = await Promise.all([
     db.getAllAsync<{ dia: string; monto: number }>(
       `SELECT dia, monto FROM (
          SELECT date(apertura, 'localtime') AS dia, fondo_inicial AS monto,
@@ -556,6 +631,13 @@ export async function evolucionCapital(
        GROUP BY dia`,
       empresaId
     ),
+    db.getAllAsync<{ dia: string; total: number }>(
+      `SELECT date(fecha, 'localtime') AS dia, COALESCE(SUM(total), 0) AS total
+       FROM compras
+       WHERE empresa_id = ? AND deleted_at IS NULL AND forma_pago = 'digital'
+       GROUP BY dia`,
+      empresaId
+    ),
     db.getAllAsync<{ dia: string; tipo: string; total: number }>(
       `SELECT date(created_at, 'localtime') AS dia, tipo, COALESCE(SUM(monto), 0) AS total
        FROM movimientos_caja
@@ -576,6 +658,7 @@ export async function evolucionCapital(
     sumar(deltaDigital, venta.dia, venta.digital);
   }
   for (const gasto of gastos) sumar(deltaDigital, gasto.dia, -gasto.total);
+  for (const compra of comprasDigitales) sumar(deltaDigital, compra.dia, -compra.total);
   for (const movimiento of movimientos) {
     const signo = movimiento.tipo === 'entrada' ? 1 : -1;
     sumar(deltaEfectivo, movimiento.dia, signo * movimiento.total);
@@ -659,7 +742,9 @@ export async function actualizarMovimientoCapital(
   if (!TIPOS_CAPITAL.includes(input.tipo)) throw new Error('TIPO_INVALIDO');
 
   const actual = await obtenerMovimientoCajaRepo(db, movimientoId);
-  if (!actual || actual.tipo === 'gasto') throw new Error('MOVIMIENTO_NO_ENCONTRADO');
+  if (!actual || actual.tipo === 'gasto' || actual.tipo === 'compra') {
+    throw new Error('MOVIMIENTO_NO_ENCONTRADO');
+  }
 
   if (input.tipo !== 'entrada') {
     const saldo = await calcularEfectivoLocal(db);
@@ -682,7 +767,7 @@ export async function anularMovimientoCapital(
   movimientoId: number
 ): Promise<void> {
   const actual = await obtenerMovimientoCajaRepo(db, movimientoId);
-  if (!actual || actual.tipo === 'gasto') {
+  if (!actual || actual.tipo === 'gasto' || actual.tipo === 'compra') {
     throw new Error('MOVIMIENTO_NO_ENCONTRADO');
   }
   await eliminarMovimientoCaja(db, movimientoId);
@@ -695,7 +780,7 @@ export async function obtenerMovimientoCapital(
   const contexto = await obtenerContextoLocal(db);
   const fila = await db.getFirstAsync<FilaMovimientoCapital>(
     `SELECT m.id, m.uuid, m.turno_id, m.usuario_id, m.tipo, m.monto,
-            m.descripcion, m.gasto_id, m.version, m.deleted_at, m.created_at,
+            m.descripcion, m.gasto_id, m.compra_id, m.version, m.deleted_at, m.created_at,
             u.nombre AS usuario_nombre
      FROM movimientos_caja m
      LEFT JOIN usuarios u ON u.id = m.usuario_id

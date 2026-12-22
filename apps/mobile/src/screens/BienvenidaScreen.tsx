@@ -5,6 +5,7 @@ import {
   Easing,
   Image,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   View,
@@ -14,10 +15,8 @@ import { Gradiente } from '../components/UI';
 import { fuentes, gradientes, radius, spacing, typography } from '../theme';
 
 export default function BienvenidaScreen({
-  onIniciarSesion,
   onCrearCuenta,
 }: {
-  onIniciarSesion: () => void;
   onCrearCuenta: () => void;
 }) {
   const heroTemprano = useRef(new Animated.Value(0)).current;
@@ -63,7 +62,12 @@ export default function BienvenidaScreen({
         <View style={styles.figuraPequena} />
       </View>
 
-      <View style={styles.contenido}>
+      <ScrollView
+        style={{ flex: 1 }}
+        contentContainerStyle={styles.contenido}
+        showsVerticalScrollIndicator={false}
+        bounces={false}
+      >
         <Animated.View
           style={[
             styles.hero,
@@ -92,7 +96,6 @@ export default function BienvenidaScreen({
             accessible
             accessibilityLabel="Logo de MiCaja"
           />
-          <Text style={styles.nombre}>MiCaja</Text>
           <Text style={styles.lema}>Tu punto de venta{'\n'}siempre contigo</Text>
         </Animated.View>
 
@@ -119,15 +122,8 @@ export default function BienvenidaScreen({
           >
             <Text style={styles.comenzarTexto}>Comenzar</Text>
           </Pressable>
-          <Pressable
-            onPress={onIniciarSesion}
-            accessibilityRole="button"
-            style={({ pressed }) => [styles.accede, pressed && { opacity: 0.7 }]}
-          >
-            <Text style={styles.accedeTexto}>Accede de</Text>
-          </Pressable>
         </Animated.View>
-      </View>
+      </ScrollView>
     </View>
   );
 }
@@ -178,21 +174,13 @@ const styles = StyleSheet.create({
     height: 200,
     borderRadius: 44,
   },
-  nombre: {
-    fontSize: typography.hero + 6,
-    fontFamily: fuentes.extrabold,
-    color: '#FFFFFF',
-    marginTop: spacing.xl,
-    letterSpacing: -1.5,
-    lineHeight: typography.hero + 8,
-  },
   lema: {
     fontSize: typography.cuerpo + 1,
     fontFamily: fuentes.medium,
     color: 'rgba(255, 255, 255, 0.92)',
     textAlign: 'center',
     lineHeight: 25,
-    marginTop: spacing.sm,
+    marginTop: spacing.xl,
   },
   acciones: { alignItems: 'center', gap: spacing.md },
   comenzar: {
@@ -213,12 +201,5 @@ const styles = StyleSheet.create({
     fontSize: typography.cuerpo + 1,
     fontFamily: fuentes.semibold,
     color: '#4A32B8',
-  },
-  accede: { paddingVertical: spacing.sm, paddingHorizontal: spacing.lg },
-  accedeTexto: {
-    fontSize: typography.cuerpo,
-    fontFamily: fuentes.medium,
-    color: 'rgba(255, 255, 255, 0.94)',
-    textDecorationLine: 'underline',
   },
 });

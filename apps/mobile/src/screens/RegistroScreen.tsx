@@ -50,9 +50,11 @@ function mensajeDeError(error: unknown): string {
 
 export default function RegistroScreen({
   onAtras,
+  onIniciarSesion,
   onConfigurarLocal,
 }: {
   onAtras: () => void;
+  onIniciarSesion: () => void;
   onConfigurarLocal: () => void;
 }) {
   const db = useSQLiteContext();
@@ -263,14 +265,14 @@ export default function RegistroScreen({
                 maxLength={20}
               />
               <Campo
-                etiqueta="Contraseña"
+                etiqueta="Contraseña *"
                 valor={pin}
                 onChange={(texto) => {
                   const limpio = texto.replace(/\D/g, '').slice(0, 4);
                   setPin(limpio);
                   setConfirmacion(limpio);
                 }}
-                placeholder="••••"
+                placeholder="4 dígitos"
                 teclado="numeric"
                 seguro={!mostrarPin}
                 maxLength={4}
@@ -292,6 +294,12 @@ export default function RegistroScreen({
                   </Pressable>
                 }
               />
+              <View style={styles.ayudaPinFila}>
+                <MaterialIcons name="info-outline" size={13} color={colores.textoSuave} />
+                <Text style={[styles.ayudaPin, { color: colores.textoSuave }]}>
+                  Obligatorio. Solo números, exactamente 4 dígitos.
+                </Text>
+              </View>
 
               {error ? (
                 <View style={[styles.error, { backgroundColor: colores.peligroSuave }]}>
@@ -311,6 +319,15 @@ export default function RegistroScreen({
               <Text style={[styles.terminos, { color: colores.textoSuave }]}>
                 Al continuar aceptas nuestros Términos y Condiciones
               </Text>
+
+              <Boton
+                titulo="Ya tengo una cuenta"
+                icono="login"
+                variante="secundario"
+                tamanio="md"
+                onPress={onIniciarSesion}
+                estilo={{ marginTop: spacing.md }}
+              />
 
               <Boton
                 titulo="Configurar sin conexión"
@@ -362,6 +379,20 @@ const styles = StyleSheet.create({
     paddingBottom: spacing.xl,
   },
   ojo: { padding: spacing.xs },
+  ayudaPinFila: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    marginTop: -spacing.xs,
+    marginBottom: spacing.sm,
+    paddingHorizontal: 4,
+  },
+  ayudaPin: {
+    flex: 1,
+    fontSize: typography.micro,
+    fontFamily: fuentes.regular,
+    lineHeight: 16,
+  },
   terminos: {
     fontSize: typography.micro,
     fontFamily: fuentes.regular,

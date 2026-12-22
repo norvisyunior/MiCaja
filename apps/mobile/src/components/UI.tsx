@@ -208,10 +208,10 @@ const TIPOS_BOTON: Record<
 };
 
 const TAMANOS_BOTON = {
-  sm: { alto: 44, fontSize: 13, icono: 17, gap: 6, redondeo: radius.md },
-  md: { alto: 52, fontSize: 15, icono: 19, gap: 8, redondeo: radius.boton },
-  lg: { alto: 54, fontSize: 16, icono: 20, gap: 8, redondeo: radius.boton },
-  xl: { alto: 60, fontSize: 17, icono: 22, gap: 10, redondeo: radius.boton },
+  sm: { alto: 44, fontSize: 13, icono: 17, gap: 6, redondeo: radius.md, px: 16 },
+  md: { alto: 52, fontSize: 15, icono: 19, gap: 8, redondeo: radius.boton, px: 24 },
+  lg: { alto: 54, fontSize: 16, icono: 20, gap: 8, redondeo: radius.boton, px: 24 },
+  xl: { alto: 60, fontSize: 17, icono: 22, gap: 10, redondeo: radius.boton, px: 32 },
 } as const;
 
 export function Boton({
@@ -265,7 +265,7 @@ export function Boton({
             alignItems: 'center',
             justifyContent: 'center',
             borderRadius: tam.redondeo,
-            paddingHorizontal: spacing.xl,
+            paddingHorizontal: tam.px,
             backgroundColor: tipo.bg ? tipo.bg(colores) : 'transparent',
             borderWidth: tipo.borde ? 1 : 0,
             borderColor: tipo.borde ? tipo.borde(colores) : 'transparent',
@@ -284,7 +284,9 @@ export function Boton({
               <MaterialIcons name={icono} size={tam.icono} color={colorTexto} />
             ) : null}
             <Text
+              numberOfLines={1}
               style={{
+                flexShrink: 1,
                 fontFamily: fuentes.semibold,
                 color: colorTexto,
                 fontSize: tam.fontSize,
@@ -1254,6 +1256,8 @@ export function ConfirmarModal({
   peligro?: boolean;
 }) {
   const { colores } = useTema();
+  const { width: anchoVentana } = useWindowDimensions();
+  const botonesApilados = anchoVentana < 340;
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onCerrar}>
       <View style={[styles.confirmarFondo, { backgroundColor: colores.overlay }]}>
@@ -1283,15 +1287,26 @@ export function ConfirmarModal({
               fontSize: typography.cuerpo,
               color: colores.textoSuave,
               marginTop: spacing.sm,
-              marginBottom: spacing.xl,
+              marginBottom: spacing.lg,
               fontFamily: fuentes.regular,
               lineHeight: 22,
             }}
           >
             {mensaje}
           </Text>
-          <View style={{ flexDirection: 'row', gap: spacing.md }}>
-            <Boton titulo="Cancelar" variante="secundario" tamanio="sm" onPress={onCerrar} estilo={{ flex: 1 }} />
+          <View
+            style={{
+              flexDirection: botonesApilados ? 'column' : 'row',
+              gap: spacing.sm,
+            }}
+          >
+            <Boton
+              titulo="Cancelar"
+              variante="secundario"
+              tamanio="sm"
+              onPress={onCerrar}
+              estilo={{ flex: botonesApilados ? undefined : 1 }}
+            />
             <Boton
               titulo={textoConfirmar}
               variante={peligro ? 'peligro' : 'primario'}
@@ -1300,7 +1315,7 @@ export function ConfirmarModal({
                 onCerrar();
                 onConfirmar();
               }}
-              estilo={{ flex: 1 }}
+              estilo={{ flex: botonesApilados ? undefined : 1 }}
             />
           </View>
         </View>
@@ -1500,11 +1515,11 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    padding: spacing.xl,
+    padding: spacing.md,
   },
   confirmarTarjeta: {
     borderRadius: radius.xl,
-    padding: spacing.xl,
+    padding: spacing.lg,
     width: '100%',
     maxWidth: 400,
   },

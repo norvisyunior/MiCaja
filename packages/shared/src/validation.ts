@@ -200,11 +200,45 @@ export const gastoInputSchema = z.object({
 
 export type GastoInput = z.infer<typeof gastoInputSchema>;
 
+export const FORMAS_PAGO_COMPRA = ['efectivo', 'digital'] as const;
+
+export const compraItemInputSchema = z.object({
+  id: uuidSchema,
+  productoId: uuidSchema,
+  nombre: z.string().trim().min(1).max(120),
+  cantidad: z.number().int().positive().max(MAX_CANTIDAD),
+  costoUnitario: z.number().finite().positive().max(MAX_MONTO),
+  costoAnterior: z.number().finite().min(0).max(MAX_MONTO).nullable().optional(),
+  subtotal: z.number().finite().positive().max(MAX_MONTO),
+});
+
+export type CompraItemInput = z.infer<typeof compraItemInputSchema>;
+
+export const compraInputSchema = z.object({
+  id: uuidSchema,
+  usuarioId: uuidSchema,
+  fecha: z.string().datetime(),
+  formaPago: z.enum(FORMAS_PAGO_COMPRA),
+  total: z.number().finite().positive().max(MAX_MONTO),
+  items: z.array(compraItemInputSchema).min(1).max(200),
+});
+
+export type CompraInput = z.infer<typeof compraInputSchema>;
+
+export const compraAnulacionInputSchema = z.object({
+  compraId: uuidSchema,
+  usuarioId: uuidSchema,
+  motivo: z.string().trim().max(200).optional(),
+});
+
+export type CompraAnulacionInput = z.infer<typeof compraAnulacionInputSchema>;
+
 export const TIPOS_MOVIMIENTO_CAJA = [
   'entrada',
   'retiro',
   'gasto',
   'otra_salida',
+  'compra',
 ] as const;
 
 export const movimientoCajaInputSchema = z.object({
@@ -215,6 +249,7 @@ export const movimientoCajaInputSchema = z.object({
   monto: z.number().finite().positive().max(MAX_MONTO),
   descripcion: z.string().trim().min(1).max(140),
   gastoId: uuidSchema.nullable().optional(),
+  compraId: uuidSchema.nullable().optional(),
   version: z.number().int().min(1).max(2_147_483_647),
   deletedAt: z.string().datetime().nullable().optional(),
 });

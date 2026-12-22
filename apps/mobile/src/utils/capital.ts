@@ -110,6 +110,7 @@ const NOMBRES_TIPO: Record<string, string> = {
   retiro: 'Extracción de efectivo',
   otra_salida: 'Otra salida de efectivo',
   gasto: 'Gasto operativo',
+  compra: 'Compra de mercancía',
   venta: 'Venta en efectivo',
 };
 
