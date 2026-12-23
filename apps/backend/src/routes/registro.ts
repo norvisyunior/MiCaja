@@ -7,6 +7,14 @@ import { ApiError } from '../middleware/errors';
 import { asyncHandler } from '../middleware/async-handler';
 import { signDeviceToken } from '../middleware/auth';
 import { registrarAuditoria } from '../services/auditoria';
+import {
+  construirPayloadLicencia,
+  featuresPruebaGratis,
+  firmarLicencia,
+  PRUEBA_GRATIS_DIAS,
+  PRUEBA_GRATIS_GRACE_DIAS,
+  vencimientoPruebaGratis,
+} from '../services/licencias';
 
 interface PlanRow {
   id: string;
@@ -19,6 +27,7 @@ interface LicenciaRow {
   estado: string;
   vence_en: Date;
   grace_dias: number;
+  features: string[];
 }
 
 interface DispositivoRow {
@@ -62,12 +71,13 @@ registroRouter.post(
         throw new ApiError(400, 'PLAN_INVALIDO', 'No existe el plan basico');
       }
 
-      const venceEn = new Date(Date.now() + env.REGISTRO_VIGENCIA_DIAS * 86_400_000);
+      const venceEn = vencimientoPruebaGratis();
+      const features = featuresPruebaGratis();
 
       const empresa = await client.query<{ id: string; nombre: string }>(
         `insert into empresas
            (nombre, propietario, email, telefono, estado, plan_id)
-         values ($1, $2, $3, $4, 'pendiente', $5)
+         values ($1, $2, $3, $4, 'activa', $5)
          returning id, nombre`,
         [
           data.nombre,
@@ -79,33 +89,52 @@ registroRouter.post(
       );
       const empresaId = empresa.rows[0].id;
 
-      // El negocio nace pendiente y sin código público: activarlo es una
-      // decisión del administrador desde el panel.
+      // Todo negocio nuevo nace con una prueba gratis de 7 días, con todas las
+      // funciones y sin días de gracia. Al vencer pasa a modo consulta hasta
+      // que el administrador active una licencia paga desde el panel.
       const licencia = await client.query<LicenciaRow>(
         `insert into licencias
-           (empresa_id, plan_id, estado, vence_en, grace_dias, features)
-         values ($1, $2, 'pendiente', $3, $4, $5)
-         returning id, estado, vence_en, grace_dias`,
-        [empresaId, planRow.id, venceEn, 7, JSON.stringify(planRow.features)]
+           (empresa_id, plan_id, estado, activada_en, vence_en, grace_dias, features)
+         values ($1, $2, 'activa', now(), $3, $4, $5)
+         returning id, estado, vence_en, grace_dias, features`,
+        [
+          empresaId,
+          planRow.id,
+          venceEn,
+          PRUEBA_GRATIS_GRACE_DIAS,
+          JSON.stringify(features),
+        ]
       );
       const licenciaRow = licencia.rows[0];
 
-      // La instalación queda vinculada al negocio pendiente para que, cuando
-      // el administrador active la licencia, el próximo pull entregue el
-      // token firmado sin necesidad de canjear un código.
+      // La licencia firmada se entrega desde el propio registro y queda
+      // guardada en el dispositivo para próximos pull/sincronizaciones.
+      const licenciaToken = firmarLicencia(
+        construirPayloadLicencia({
+          licenseId: licenciaRow.id,
+          empresaId,
+          plan: planRow.codigo,
+          features,
+          venceEn,
+          graceDias: PRUEBA_GRATIS_GRACE_DIAS,
+        })
+      );
+
+      // La instalación queda vinculada al negocio con la licencia de prueba ya
+      // activa; el código de activación no es necesario para este dispositivo.
       const dispositivo = await client.query<DispositivoRow>(
         `insert into dispositivos
            (empresa_id, nombre, plataforma, app_version, fingerprint, estado, rol,
-            last_seen_at)
-         values ($1, $2, $3, $4, $5, 'activo', 'propietario', now())
+            licencia_firmada, licencia_emitida_en, last_seen_at)
+         values ($1, $2, $3, $4, $5, 'activo', 'propietario', $6, now(), now())
          on conflict (empresa_id, fingerprint) do update set
            nombre = excluded.nombre,
            plataforma = excluded.plataforma,
            app_version = excluded.app_version,
            estado = 'activo',
            rol = 'propietario',
-           licencia_firmada = null,
-           licencia_emitida_en = null,
+           licencia_firmada = excluded.licencia_firmada,
+           licencia_emitida_en = excluded.licencia_emitida_en,
            last_seen_at = now(),
            updated_at = now()
          returning id, nombre, plataforma`,
@@ -115,20 +144,30 @@ registroRouter.post(
           data.plataforma,
           data.appVersion,
           data.fingerprint,
+          licenciaToken,
         ]
       );
       const dispositivoRow = dispositivo.rows[0];
 
       await client.query(
         `insert into licencias_eventos (licencia_id, empresa_id, tipo, payload)
-         values ($1, $2, 'creada', $3)`,
+         values ($1, $2, 'creada', $3), ($1, $2, 'activada', $4)`,
         [
           licenciaRow.id,
           empresaId,
           JSON.stringify({
             plan: planRow.codigo,
             venceEn: venceEn.toISOString(),
+            graceDias: PRUEBA_GRATIS_GRACE_DIAS,
             origen: 'registro',
+            pruebaGratis: true,
+            diasPrueba: PRUEBA_GRATIS_DIAS,
+          }),
+          JSON.stringify({
+            plan: planRow.codigo,
+            venceEn: venceEn.toISOString(),
+            via: 'registro',
+            pruebaGratis: true,
           }),
         ]
       );
@@ -143,6 +182,9 @@ registroRouter.post(
           nombre: data.nombre,
           plan: planRow.codigo,
           dispositivoId: dispositivoRow.id,
+          pruebaGratis: true,
+          diasPrueba: PRUEBA_GRATIS_DIAS,
+          venceEn: venceEn.toISOString(),
         },
         ip: req.ip,
       });
@@ -150,13 +192,16 @@ registroRouter.post(
       return {
         empresa: empresa.rows[0],
         licencia: licenciaRow,
+        licenciaToken,
+        venceEn: venceEn.toISOString(),
+        features,
         token: signDeviceToken({
           deviceId: dispositivoRow.id,
           empresaId,
           licenseId: licenciaRow.id,
         }),
         dispositivo: dispositivoRow,
-        estadoLicencia: 'pendiente',
+        estadoLicencia: 'activa',
       };
     });
 

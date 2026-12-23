@@ -4,6 +4,7 @@ import {
   base64UrlToBytes,
   bytesToBase64Url,
   encodeLicensePayload,
+  LICENSE_FEATURES,
   LICENSE_VERSION,
   type LicensePayload,
 } from '@micaja/shared';
@@ -11,6 +12,18 @@ import { env } from '../config';
 import { ApiError } from '../middleware/errors';
 
 const ALFABETO_CODIGO = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+
+/** Prueba gratuita automática para negocios nuevos desde el registro público. */
+export const PRUEBA_GRATIS_DIAS = 7;
+export const PRUEBA_GRATIS_GRACE_DIAS = 0;
+
+export function vencimientoPruebaGratis(desde: Date = new Date()): Date {
+  return new Date(desde.getTime() + PRUEBA_GRATIS_DIAS * 86_400_000);
+}
+
+export function featuresPruebaGratis(): string[] {
+  return [...LICENSE_FEATURES];
+}
 
 export function generarCodigoActivacion(): string {
   const bytes = crypto.randomBytes(12);
@@ -140,7 +153,7 @@ export function estadoLicenciaEfectiva(licencia: {
     return licencia.estado;
   }
   const limite = licencia.vence_en.getTime() + licencia.grace_dias * 86_400_000;
-  if (Date.now() > limite) return 'vencida';
+  if (Date.now() >= limite) return 'vencida';
   return licencia.estado;
 }
 

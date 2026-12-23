@@ -100,6 +100,17 @@ describe('evaluarTokenLicencia', () => {
     expect(r.estado).toBe('vencida');
   });
 
+  it('vence una prueba sin gracia en el instante exacto de expiración', () => {
+    const exp = AHORA - 100;
+    const token = firmar(payloadCon({ exp, graceUntil: exp }));
+    const r = evaluarTokenLicencia(token, {
+      clavePublica: spki(par.publicKey),
+      ahoraSegundos: exp,
+    });
+    expect(r.estado).toBe('vencida');
+    expect(r.valida).toBe(false);
+  });
+
   it('rechaza la firma de otra clave', () => {
     const otra = nacl.sign.keyPair();
     const token = firmar(payloadCon({}), otra.secretKey);

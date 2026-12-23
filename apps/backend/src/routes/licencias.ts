@@ -7,6 +7,7 @@ import { ApiError } from '../middleware/errors';
 import { asyncHandler } from '../middleware/async-handler';
 import { registrarAuditoria } from '../services/auditoria';
 import {
+  estadoLicenciaEfectiva,
   generarCodigoActivacion,
   hashCodigoActivacion,
   refirmarLicenciasEmpresa,
@@ -88,7 +89,16 @@ licenciasRouter.get(
                          or lower(coalesce(p.nombre, '')) like $1)`;
     if (consulta.estado === 'gracia') {
       filtro += ` and l.estado = 'activa' and l.vence_en <= now()
-                   and now() <= l.vence_en + make_interval(days => l.grace_dias)`;
+                   and now() < l.vence_en + make_interval(days => l.grace_dias)`;
+    } else if (consulta.estado === 'activa') {
+      filtro += ` and l.estado = 'activa' and l.vence_en > now()`;
+    } else if (consulta.estado === 'vencida') {
+      filtro += ` and (l.estado = 'vencida'
+                   or (l.estado not in ('suspendida', 'vencida')
+                       and now() >= l.vence_en + make_interval(days => l.grace_dias)))`;
+    } else if (consulta.estado === 'pendiente') {
+      filtro += ` and l.estado = 'pendiente'
+                   and now() < l.vence_en + make_interval(days => l.grace_dias)`;
     } else if (consulta.estado !== 'todas') {
       filtro += ` and l.estado = $${parametros.push(consulta.estado)}`;
     }
@@ -118,10 +128,22 @@ licenciasRouter.get(
         pendientes: number;
       }>(
         `select
-           count(*) filter (where l.estado = 'activa' and l.vence_en > now())::int as activas,
-           count(*) filter (where l.estado = 'activa' and l.vence_en <= now())::int as gracia,
-           count(*) filter (where l.estado = 'vencida')::int as vencidas,
-           count(*) filter (where l.estado = 'pendiente')::int as pendientes
+           count(*) filter (
+             where l.estado = 'activa' and l.vence_en > now()
+           )::int as activas,
+           count(*) filter (
+             where l.estado = 'activa' and l.vence_en <= now()
+               and now() < l.vence_en + make_interval(days => l.grace_dias)
+           )::int as gracia,
+           count(*) filter (
+             where l.estado = 'vencida'
+                or (l.estado not in ('suspendida', 'vencida')
+                    and now() >= l.vence_en + make_interval(days => l.grace_dias))
+           )::int as vencidas,
+           count(*) filter (
+             where l.estado = 'pendiente'
+               and now() < l.vence_en + make_interval(days => l.grace_dias)
+           )::int as pendientes
          from licencias l join empresas e on e.id = l.empresa_id
          where e.deleted_at is null`
       );
@@ -390,16 +412,42 @@ licenciasRouter.post(
         throw new ApiError(404, 'LICENCIA_NO_ENCONTRADA');
       }
 
+      // Si la licencia ya estaba vencida de forma efectiva (incluida una
+      // licencia con estado crudo `activa` pero sin gracia y fecha pasada),
+      // debe seguir vencida hasta que el cliente canjee el código nuevo.
+      const estadoFinal =
+        estadoLicenciaEfectiva(licencia.rows[0]) === 'vencida'
+          ? 'vencida'
+          : licencia.rows[0].estado;
+
       await client.query(
         `update licencias set
-           vence_en = $2,
-           grace_dias = coalesce($3, grace_dias),
-           codigo_activacion_hash = $4,
-           codigo_expira_en = $5,
-           codigo_usado_en = null
+           estado = $2,
+           vence_en = $3,
+           grace_dias = coalesce($4, grace_dias),
+           codigo_activacion_hash = $5,
+           codigo_expira_en = $6,
+           codigo_usado_en = null,
+           updated_at = now()
          where id = $1`,
-        [id, new Date(data.venceEn), data.graceDias ?? null, hashCodigoActivacion(codigo), expira]
+        [
+          id,
+          estadoFinal,
+          new Date(data.venceEn),
+          data.graceDias ?? null,
+          hashCodigoActivacion(codigo),
+          expira,
+        ]
       );
+
+      if (estadoFinal === 'vencida') {
+        await client.query(
+          `update dispositivos
+           set licencia_firmada = null, licencia_emitida_en = null
+           where empresa_id = $1 and licencia_firmada is not null`,
+          [licencia.rows[0].empresa_id]
+        );
+      }
 
       await registrarAuditoria(client, {
         empresaId: licencia.rows[0].empresa_id,
@@ -408,7 +456,11 @@ licenciasRouter.post(
         accion: 'licencia.renovacion_generada',
         entidad: 'licencias',
         entidadId: id,
-        payload: { venceEn: data.venceEn, expira: expira.toISOString() },
+        payload: {
+          venceEn: data.venceEn,
+          estado: estadoFinal,
+          expira: expira.toISOString(),
+        },
         ip: req.ip,
       });
 

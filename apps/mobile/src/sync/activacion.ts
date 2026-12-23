@@ -73,7 +73,7 @@ export async function reiniciarLicenciaDelNegocio(db: SQLiteDatabase): Promise<v
       'ultimo_sync_en'
     );
   });
-  useSync.setState({ licencia: licenciaSinToken(null) });
+  useSync.setState({ licencia: licenciaSinToken(null), modoConsulta: false });
 }
 
 /**
@@ -120,7 +120,11 @@ export async function guardarSesionSinLicencia(
     ahora
   );
 
-  useSync.setState({ licencia: licenciaSinToken(respuesta.estadoLicencia) });
+  const estadoSinLicencia = respuesta.estadoLicencia ?? null;
+  useSync.setState({
+    licencia: licenciaSinToken(estadoSinLicencia),
+    modoConsulta: estadoSinLicencia === 'vencida',
+  });
 }
 
 export async function guardarActivacion(
@@ -163,7 +167,12 @@ export async function guardarActivacion(
   );
 
   await guardarLicenciaLocal(db, resultado);
-  useSync.setState({ error: null, errorCodigo: null });
+  useSync.setState({
+    error: null,
+    errorCodigo: null,
+    licencia: resultado,
+    modoConsulta: false,
+  });
 }
 
 export interface DatosLocales {
@@ -354,5 +363,5 @@ export async function olvidarActivacionLocal(db: SQLiteDatabase): Promise<void> 
   await guardarSetting(db, CLAVE_VIA_ACTIVACION, '');
   await guardarSetting(db, CLAVE_ESTADO_LICENCIA_SERVIDOR, '');
   await db.runAsync(`DELETE FROM licencia_local`);
-  useSync.setState({ licencia: licenciaSinToken(null) });
+  useSync.setState({ licencia: licenciaSinToken(null), modoConsulta: false });
 }

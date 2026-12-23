@@ -49,6 +49,16 @@ describe('estadoLicenciaEfectivo', () => {
     expect(resultado.estado).toBe('suspendida');
   });
 
+  it('marca vencida una prueba sin gracia justo al cumplirse el vencimiento', () => {
+    const prueba = {
+      estado: 'activa' as const,
+      venceEn: new Date(AHORA).toISOString(),
+      graceDias: 0,
+    };
+    expect(estadoLicenciaEfectivo(prueba, AHORA - 1).estado).toBe('activa');
+    expect(estadoLicenciaEfectivo(prueba, AHORA).estado).toBe('vencida');
+  });
+
   it('mantiene pendiente una licencia sin activar', () => {
     const resultado = estadoLicenciaEfectivo(licencia('pendiente', 30), AHORA);
     expect(resultado.estado).toBe('pendiente');

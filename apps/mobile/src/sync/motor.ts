@@ -6,6 +6,7 @@ import {
   pushOperaciones,
   type CambioSync,
   type OperacionSync,
+  type RespuestaPull,
 } from '../api/cliente';
 import {
   CLAVE_DISPOSITIVO_SERVIDOR,
@@ -985,7 +986,7 @@ export async function sincronizar(db: SQLiteDatabase): Promise<ResumenSync> {
   }
 
   const estadoLocal = await verificarLicenciaLocal(db);
-  const modoConsulta = estadoLocal.estado === 'vencida';
+  let modoConsulta = estadoLocal.estado === 'vencida';
 
   useSync.setState({
     sincronizando: true,
@@ -1087,9 +1088,26 @@ export async function sincronizar(db: SQLiteDatabase): Promise<ResumenSync> {
     const MAX_PAGINAS = 50;
 
     while (hayMas && vueltas < MAX_PAGINAS) {
-      const pull = modoConsulta
-        ? await pullConsulta(db, deviceId, cursor)
-        : await pullCambios(db, deviceId, cursor);
+      let pull: RespuestaPull;
+      if (modoConsulta) {
+        try {
+          pull = await pullConsulta(db, deviceId, cursor);
+        } catch (error) {
+          if (error instanceof ErrorApi && error.codigo === 'LICENCIA_NO_VENCIDA') {
+            // La licencia se activó o renovó en el servidor mientras la app
+            // seguía en modo consulta con su token vencido: se reintenta el
+            // pull normal en esta misma sincronización para recibir el token
+            // firmado nuevo y salir del modo consulta sin quedarse en bucle.
+            modoConsulta = false;
+            useSync.setState({ modoConsulta: false });
+            pull = await pullCambios(db, deviceId, cursor);
+          } else {
+            throw error;
+          }
+        }
+      } else {
+        pull = await pullCambios(db, deviceId, cursor);
+      }
 
       // Primero los cambios de esta página y después los que quedaron
       // aplazados por una dependencia que ya pudo llegar.

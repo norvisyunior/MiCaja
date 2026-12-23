@@ -15,6 +15,7 @@ import { registrarCuenta } from '../api/cliente';
 import { CLAVE_FINGERPRINT_DISPOSITIVO, CLAVE_ROL_ACTIVACION } from '../api/config';
 import {
   APP_VERSION,
+  guardarActivacion,
   guardarSesionSinLicencia,
   nombreDispositivoPorDefecto,
   plataformaActual,
@@ -73,6 +74,7 @@ export default function RegistroScreen({
   const [codigoRecuperacion, setCodigoRecuperacion] = useState<string | null>(null);
   const [mostrarPin, setMostrarPin] = useState(false);
   const [cuentaCreadaAceptada, setCuentaCreadaAceptada] = useState(false);
+  const [pruebaGratisActiva, setPruebaGratisActiva] = useState(false);
 
   const usuarioLimpio = normalizarUsuario(usuario);
   const negocioLimpio = nombreNegocio.trim();
@@ -139,8 +141,9 @@ export default function RegistroScreen({
       }
 
       const fingerprint = await obtenerFingerprintDispositivo(db);
-      // El negocio nace con la licencia pendiente: el dispositivo queda
-      // vinculado y recibirá el token cuando el administrador la active.
+      // El backend nuevo entrega la licencia firmada de prueba gratis de 7
+      // días ya activa. Si el servidor es anterior, el negocio queda pendiente
+      // hasta que el administrador lo active.
       const registro = await registrarCuenta(db, {
         nombre: negocioLimpio,
         propietario: adminLimpio,
@@ -151,12 +154,25 @@ export default function RegistroScreen({
       });
 
       await reiniciarLicenciaDelNegocio(db);
-      await guardarSesionSinLicencia(db, {
-        token: registro.token,
-        empresa: registro.empresa,
-        dispositivo: registro.dispositivo,
-        estadoLicencia: registro.estadoLicencia ?? registro.licencia.estado,
-      });
+      const conPrueba = Boolean(registro.licenciaToken);
+      if (conPrueba) {
+        await guardarActivacion(db, {
+          token: registro.token,
+          licencia: registro.licenciaToken!,
+          empresa: registro.empresa,
+          dispositivo: registro.dispositivo,
+          venceEn: registro.venceEn ?? registro.licencia.vence_en,
+          features: registro.features ?? registro.licencia.features ?? [],
+        });
+      } else {
+        await guardarSesionSinLicencia(db, {
+          token: registro.token,
+          empresa: registro.empresa,
+          dispositivo: registro.dispositivo,
+          estadoLicencia: registro.estadoLicencia ?? registro.licencia.estado,
+        });
+      }
+      setPruebaGratisActiva(conPrueba);
       await guardarSetting(db, CLAVE_FINGERPRINT_DISPOSITIVO, fingerprint);
       await guardarSetting(db, CLAVE_ROL_ACTIVACION, 'propietario');
       await crearAdministrador(registro.empresa.nombre);
@@ -175,14 +191,27 @@ export default function RegistroScreen({
           <ScrollView contentContainerStyle={styles.contenidoExito}>
             <Exito
               titulo="¡Cuenta creada!"
-              mensaje="Tu negocio ha sido registrado correctamente."
+              mensaje={
+                pruebaGratisActiva
+                  ? 'Tu negocio ya está activo con una prueba gratis de 7 días.'
+                  : 'Tu negocio ha sido registrado correctamente.'
+              }
             >
-              <TarjetaAviso
-                icono="warning"
-                titulo="Licencia pendiente"
-                mensaje="Tu negocio quedó registrado, pero la licencia aún no está activada. Podrás consultar tus datos, pero no vender hasta que se active."
-                tono="advertencia"
-              />
+              {pruebaGratisActiva ? (
+                <TarjetaAviso
+                  icono="card-giftcard"
+                  titulo="Prueba gratis de 7 días"
+                  mensaje="Incluye todas las funciones desde ahora. Al terminar la prueba podrás consultar tus datos y renovar la licencia para seguir vendiendo."
+                  tono="info"
+                />
+              ) : (
+                <TarjetaAviso
+                  icono="warning"
+                  titulo="Licencia pendiente"
+                  mensaje="Tu negocio quedó registrado, pero la licencia aún no está activada. Podrás consultar tus datos, pero no vender hasta que se active."
+                  tono="advertencia"
+                />
+              )}
               <Boton
                 titulo="Entrar"
                 tamanio="lg"

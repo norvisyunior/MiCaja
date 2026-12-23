@@ -1,9 +1,14 @@
 import crypto from 'node:crypto';
-import { describe, expect, it } from 'vitest';
-import { decodeLicenseToken } from '@micaja/shared';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { decodeLicenseToken, LICENSE_FEATURES } from '@micaja/shared';
 import {
   construirPayloadLicencia,
+  estadoLicenciaEfectiva,
+  featuresPruebaGratis,
   firmarLicenciaConClave,
+  PRUEBA_GRATIS_DIAS,
+  PRUEBA_GRATIS_GRACE_DIAS,
+  vencimientoPruebaGratis,
   verificarLicenciaConClave,
 } from '../src/services/licencias';
 
@@ -66,5 +71,44 @@ describe('firma de licencias', () => {
 
     const token = firmarLicenciaConClave(payload, privada);
     expect(verificarLicenciaConClave(token, otraPublica)).toBe(false);
+  });
+});
+
+describe('prueba gratis de 7 días', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('fija el vencimiento exactamente a los 7 días con todas las funciones y sin gracia', () => {
+    const desde = new Date('2026-01-01T00:00:00.000Z');
+    const vence = vencimientoPruebaGratis(desde);
+    expect(PRUEBA_GRATIS_DIAS).toBe(7);
+    expect(PRUEBA_GRATIS_GRACE_DIAS).toBe(0);
+    expect(vence.getTime() - desde.getTime()).toBe(7 * 86_400_000);
+    expect(featuresPruebaGratis()).toEqual([...LICENSE_FEATURES]);
+
+    const payload = construirPayloadLicencia({
+      licenseId: '11111111-1111-4111-8111-111111111111',
+      empresaId: '22222222-2222-4222-8222-222222222222',
+      plan: 'basico',
+      features: featuresPruebaGratis(),
+      venceEn: vence,
+      graceDias: PRUEBA_GRATIS_GRACE_DIAS,
+    });
+    expect(payload.exp).toBe(Math.floor(vence.getTime() / 1000));
+    expect(payload.graceUntil).toBe(payload.exp);
+    expect(payload.features).toEqual([...LICENSE_FEATURES]);
+  });
+
+  it('marca vencida justo al cumplirse los 7 días, sin periodo de gracia', () => {
+    const vence = new Date('2026-01-08T00:00:00.000Z');
+    const licencia = { estado: 'activa', vence_en: vence, grace_dias: 0 };
+
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(vence.getTime() - 1));
+    expect(estadoLicenciaEfectiva(licencia)).toBe('activa');
+
+    vi.setSystemTime(vence);
+    expect(estadoLicenciaEfectiva(licencia)).toBe('vencida');
   });
 });

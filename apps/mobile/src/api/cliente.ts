@@ -40,11 +40,19 @@ export interface RespuestaRegistro {
     estado: string;
     vence_en: string;
     grace_dias: number;
+    features?: string[];
   };
-  /** Sesión del dispositivo vinculado: sin licencia hasta que se active. */
+  /**
+   * Sesión del dispositivo vinculado. En backend nuevo incluye además la
+   * licencia firmada de prueba gratis; en versiones anteriores queda pendiente.
+   */
   token: string;
   dispositivo: { id: string; nombre: string; plataforma: string };
   estadoLicencia?: string;
+  /** Campos nuevos del backend con prueba gratis de 7 días ya activa. */
+  licenciaToken?: string | null;
+  venceEn?: string;
+  features?: string[];
 }
 
 export interface RespuestaActivacion {

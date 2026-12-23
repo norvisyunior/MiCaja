@@ -99,9 +99,9 @@ export type RegistroInput = z.infer<typeof registroSchema>;
 
 /**
  * Registro público desde la app: además de los datos del negocio, la
- * instalación se identifica para quedar vinculada como dispositivo pendiente.
- * La licencia no se activa en este paso; el administrador lo hace desde el
- * panel y el dispositivo recibe el token en su próxima sincronización.
+ * instalación se identifica para quedar vinculada con su licencia de prueba
+ * gratis de 7 días (todas las funciones, sin días de gracia). Al vencer, la
+ * app pasa a modo consulta hasta que el administrador active la licencia paga.
  */
 export const registroPublicoSchema = registroSchema.extend({
   fingerprint: z.string().min(8).max(200),

@@ -65,7 +65,7 @@ MiCaja/
 5. La API valida el código, registra el dispositivo y emite una **licencia firmada** vinculada a ese dispositivo.
 6. La app guarda licencia y token de dispositivo en almacenamiento seguro.
 
-El registro público (`POST /api/registro`) cubre el autoservicio: crea empresa + licencia con el plan **básico** (los planes superiores solo los asigna el panel) y vincula el dispositivo, pero deja la licencia **pendiente** y no entrega código. El administrador la activa desde el panel y el próximo pull entrega la licencia firmada. La vigencia de esas licencias se configura con `REGISTRO_VIGENCIA_DIAS`.
+El registro público (`POST /api/registro`) cubre el autoservicio: crea la empresa en estado `activa`, con licencia del plan **básico** (los planes superiores solo los asigna el panel) y una **prueba gratis de 7 días** que vence sin días de gracia. La licencia nace `activa`, incluye todas las funciones (`ventas`, `inventario`, `reportes`, `backup`, `multiusuario`), se firma en el propio registro y se guarda en el dispositivo, que puede sincronizar de inmediato sin canjear código. Al vencer, el servidor rechaza escrituras y el dispositivo queda en modo consulta hasta que el administrador le entregue un código o active directamente la licencia paga desde el panel.
 
 ### 3.2 Operación offline
 
@@ -92,8 +92,9 @@ El registro público (`POST /api/registro`) cubre el autoservicio: crea empresa 
 ### 3.4 Vencimiento de licencia
 
 - La app verifica firma, empresa, dispositivo y fechas localmente.
-- Al vencer: bloquea ventas y cierres, **conserva todos los datos** y permite consultar historial.
-- Si hay periodo de gracia configurado, se informa y se permite operar hasta `grace_until`.
+- Los negocios nuevos desde el registro público reciben una prueba gratis de 7 días con todas las funciones y `grace_dias = 0`: al cumplirse la fecha vencen sin periodo de gracia.
+- Al vencer: bloquea ventas y cierres, **conserva todos los datos** y permite consultar historial y renovar con código.
+- Si hay periodo de gracia configurado (licencias pagas), se informa y se permite operar hasta `grace_until`.
 - La renovación se refleja al sincronizar o al consultar `GET /api/device/licencia`.
 - Sin licencia activada (`sin_licencia`) la caja tampoco opera: se puede configurar y vender nada más activar. Los datos y el historial siguen accesibles.
 - **El servidor manda:** `push` y `pull` exigen licencia vigente y empresa/dispositivo activos. Si responde `LICENCIA_SUSPENDIDA`, `LICENCIA_VENCIDA` o `DISPOSITIVO_INACTIVO`, la app marca su licencia local como inválida y el bloqueo entra en vigor sin esperar al vencimiento del token. Al suspender desde el panel se borran los tokens firmados de todos los dispositivos; al reactivar o cambiar plan/vigencia se re-firman con los datos nuevos.

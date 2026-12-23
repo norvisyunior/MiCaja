@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { decodeLicenseToken } from '@micaja/shared';
+import { decodeLicenseToken, LICENSE_FEATURES } from '@micaja/shared';
 import { createApp } from '../src/app';
 import { env } from '../src/config';
 import { withAdmin } from '../src/db';
@@ -515,7 +515,7 @@ describe.skipIf(!ejecutar)('flujo E2E de activación y sincronización', () => {
     expect(Number(stockUpsert.rows[0].stock_actual)).toBe(25);
   });
 
-  it('crea la cuenta pendiente desde el registro público y la activa desde el panel', async () => {
+  it('crea la cuenta con prueba gratis de 7 días y la pasa a modo consulta al vencer', async () => {
     const fingerprint = `fingerprint-registro-${sufijo}`;
     const registro = await request(app)
       .post('/api/registro')
@@ -532,58 +532,290 @@ describe.skipIf(!ejecutar)('flujo E2E de activación y sincronización', () => {
 
     expect(registro.status).toBe(201);
     empresaRegistroId = registro.body.empresa.id;
+    const licenciaId = registro.body.licencia.id as string;
     expect(registro.body.empresa.nombre).toBe(`Empresa Registro ${sufijo}`);
-    expect(registro.body.licencia.estado).toBe('pendiente');
-    expect(registro.body.estadoLicencia).toBe('pendiente');
+    expect(registro.body.licencia.estado).toBe('activa');
+    expect(registro.body.licencia.grace_dias).toBe(0);
+    expect(registro.body.licencia.features).toEqual([...LICENSE_FEATURES]);
+    expect(registro.body.estadoLicencia).toBe('activa');
     expect(registro.body.codigoActivacion).toBeUndefined();
     expect(registro.body.token).toBeTruthy();
-    const diasVigencia = Math.round(
-      (new Date(registro.body.licencia.vence_en).getTime() - Date.now()) / 86_400_000
-    );
-    expect(diasVigencia).toBeGreaterThanOrEqual(29);
-    expect(diasVigencia).toBeLessThanOrEqual(30);
+    expect(registro.body.licenciaToken).toBeTruthy();
+    expect(registro.body.features).toEqual([...LICENSE_FEATURES]);
+
+    const venceMs = new Date(registro.body.licencia.vence_en).getTime();
+    const diasVigencia = Math.round((venceMs - Date.now()) / 86_400_000);
+    expect(diasVigencia).toBe(7);
+    expect(registro.body.venceEn).toBe(new Date(venceMs).toISOString());
+
+    const licenciaFirmada = decodeLicenseToken(registro.body.licenciaToken as string);
+    expect(licenciaFirmada.licenseId).toBe(licenciaId);
+    expect(licenciaFirmada.empresaId).toBe(empresaRegistroId);
+    expect(licenciaFirmada.plan).toBe('basico');
+    expect(licenciaFirmada.features).toEqual([...LICENSE_FEATURES]);
+    expect(licenciaFirmada.graceUntil).toBe(licenciaFirmada.exp);
+    expect(Math.abs(licenciaFirmada.exp * 1000 - venceMs)).toBeLessThanOrEqual(1_000);
+
+    const privadaRegistro = crypto.createPrivateKey({
+      key: Buffer.from(env.LICENSE_PRIVATE_KEY!, 'base64'),
+      format: 'der',
+      type: 'pkcs8',
+    });
+    const publicaRegistro = crypto
+      .createPublicKey(privadaRegistro)
+      .export({ format: 'der', type: 'spki' })
+      .toString('base64');
+    expect(verificarLicenciaConClave(registro.body.licenciaToken, publicaRegistro)).toBe(true);
 
     const deviceToken = registro.body.token as string;
     const deviceId = registro.body.dispositivo.id as string;
 
-    const pullPendiente = await request(app)
+    const filaInicial = await withAdmin((client) =>
+      client.query<{
+        empresa_estado: string;
+        licencia_estado: string;
+        activada_en: Date | null;
+        grace_dias: number;
+        features: string[];
+        licencia_firmada: string | null;
+      }>(
+        `select e.estado as empresa_estado, l.estado as licencia_estado,
+                l.activada_en, l.grace_dias, l.features, d.licencia_firmada
+         from empresas e
+         join licencias l on l.empresa_id = e.id
+         join dispositivos d on d.empresa_id = e.id
+         where e.id = $1 and d.id = $2`,
+        [empresaRegistroId, deviceId]
+      )
+    );
+    expect(filaInicial.rows[0].empresa_estado).toBe('activa');
+    expect(filaInicial.rows[0].licencia_estado).toBe('activa');
+    expect(filaInicial.rows[0].activada_en).toBeTruthy();
+    expect(filaInicial.rows[0].grace_dias).toBe(0);
+    expect(filaInicial.rows[0].features).toEqual([...LICENSE_FEATURES]);
+    expect(filaInicial.rows[0].licencia_firmada).toBe(registro.body.licenciaToken);
+
+    const pullPrueba = await request(app)
       .get('/api/sync/pull')
       .query({ deviceId, limit: 500 })
       .set('Authorization', `Bearer ${deviceToken}`);
-    expect(pullPendiente.status).toBe(403);
-    expect(pullPendiente.body.error).toBe('LICENCIA_PENDIENTE');
+    expect(pullPrueba.status).toBe(200);
+    expect(pullPrueba.body.licencia.estado).toBe('activa');
+    expect(pullPrueba.body.licencia.graceDias).toBe(0);
+    expect(pullPrueba.body.licencia.token).toBe(registro.body.licenciaToken);
 
-    const invitacion = await request(app)
-      .post('/api/device/invitaciones')
+    const pushPrueba = await request(app)
+      .post('/api/sync/push')
       .set('Authorization', `Bearer ${deviceToken}`)
-      .send({ rol: 'dependiente', expiraHoras: 1 });
-    expect(invitacion.status).toBe(201);
+      .send({
+        deviceId,
+        operations: [
+          {
+            operationId: crypto.randomUUID(),
+            tipo: 'settings_upsert',
+            timestamp: Date.now(),
+            payload: { clave: 'moneda', valor: 'CUP', version: 1 },
+          },
+        ],
+      });
+    expect(pushPrueba.status).toBe(200);
+    expect(pushPrueba.body.results[0].estado).toBe('aplicada');
 
-    const activarConInvitacion = await request(app).post('/api/activar').send({
-      codigo: invitacion.body.codigo,
-      fingerprint: `fingerprint-invitado-${sufijo}`,
-      nombre: 'Caja Invitada',
+    const adminToken = await entrarComoAdmin();
+    const activasAntes = await request(app)
+      .get('/api/admin/licencias')
+      .query({ q: `Empresa Registro ${sufijo}`, estado: 'activa', limit: 200 })
+      .set('Authorization', `Bearer ${adminToken}`);
+    expect(activasAntes.status).toBe(200);
+    expect(
+      activasAntes.body.licencias.some((fila: { id: string }) => fila.id === licenciaId)
+    ).toBe(true);
+
+    // Simula el vencimiento natural de la prueba: la licencia conserva estado
+    // crudo `activa`, pero con vence_en pasado y grace_dias = 0 ya está vencida.
+    await withAdmin((client) =>
+      client.query(
+        `update licencias set vence_en = now() - interval '1 second' where id = $1`,
+        [licenciaId]
+      )
+    );
+
+    const pushVencido = await request(app)
+      .post('/api/sync/push')
+      .set('Authorization', `Bearer ${deviceToken}`)
+      .send({
+        deviceId,
+        operations: [
+          {
+            operationId: crypto.randomUUID(),
+            tipo: 'settings_upsert',
+            timestamp: Date.now(),
+            payload: { clave: 'moneda', valor: 'USD', version: 2 },
+          },
+        ],
+      });
+    expect(pushVencido.status).toBe(403);
+    expect(pushVencido.body.error).toBe('LICENCIA_VENCIDA');
+
+    const pullVencido = await request(app)
+      .get('/api/sync/pull')
+      .query({ deviceId, limit: 500 })
+      .set('Authorization', `Bearer ${deviceToken}`);
+    expect(pullVencido.status).toBe(403);
+    expect(pullVencido.body.error).toBe('LICENCIA_VENCIDA');
+
+    const consulta = await request(app)
+      .get('/api/sync/pull-consulta')
+      .query({ deviceId, limit: 500 })
+      .set('Authorization', `Bearer ${deviceToken}`);
+    expect(consulta.status).toBe(200);
+    expect(consulta.body.soloLectura).toBe(true);
+    expect(consulta.body.licencia.estado).toBe('vencida');
+    expect(consulta.body.licencia.token).toBeNull();
+
+    const licenciaVencida = await request(app)
+      .get('/api/device/licencia')
+      .set('Authorization', `Bearer ${deviceToken}`);
+    expect(licenciaVencida.status).toBe(200);
+    expect(licenciaVencida.body.estado).toBe('vencida');
+    expect(licenciaVencida.body.token).toBeNull();
+
+    const vencidas = await request(app)
+      .get('/api/admin/licencias')
+      .query({ q: `Empresa Registro ${sufijo}`, estado: 'vencida', limit: 200 })
+      .set('Authorization', `Bearer ${adminToken}`);
+    expect(vencidas.status).toBe(200);
+    expect(vencidas.body.licencias.some((fila: { id: string }) => fila.id === licenciaId)).toBe(
+      true
+    );
+    expect(vencidas.body.conteos.vencidas).toBeGreaterThanOrEqual(1);
+
+    const activasVencida = await request(app)
+      .get('/api/admin/licencias')
+      .query({ q: `Empresa Registro ${sufijo}`, estado: 'activa', limit: 200 })
+      .set('Authorization', `Bearer ${adminToken}`);
+    expect(activasVencida.status).toBe(200);
+    expect(activasVencida.body.total).toBe(0);
+
+    const graciaVencida = await request(app)
+      .get('/api/admin/licencias')
+      .query({ q: `Empresa Registro ${sufijo}`, estado: 'gracia', limit: 200 })
+      .set('Authorization', `Bearer ${adminToken}`);
+    expect(graciaVencida.status).toBe(200);
+    expect(graciaVencida.body.total).toBe(0);
+
+    // El login sigue permitido al vencer: el usuario entra para consultar y
+    // renovar, pero sin licencia firmada no puede operar.
+    const usuarioRegistro = `reg${sufijo}`;
+    const crearUsuario = await request(app)
+      .post('/api/admin/usuarios')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        empresaId: empresaRegistroId,
+        nombre: 'Usuario Registro',
+        usuario: usuarioRegistro,
+        rol: 'dependiente',
+      });
+    expect(crearUsuario.status).toBe(201);
+    const loginVencido = await request(app).post('/api/auth/usuario').send({
+      usuario: usuarioRegistro,
+      pin: '1234',
+      fingerprint: `fingerprint-registro-login-${sufijo}`,
+      nombre: 'Caja Login Vencida',
       plataforma: 'android',
       appVersion: '1.0.0',
     });
-    expect(activarConInvitacion.status).toBe(403);
-    expect(activarConInvitacion.body.error).toBe('LICENCIA_PENDIENTE');
+    expect(loginVencido.status).toBe(200);
+    expect(loginVencido.body.estadoLicencia).toBe('vencida');
+    expect(loginVencido.body.licencia).toBeNull();
+    expect(loginVencido.body.token).toBeTruthy();
 
-    const adminToken = await entrarComoAdmin();
-    const licenciaId = await licenciaDeEmpresa(adminToken, empresaRegistroId);
-    const activacion = await request(app)
-      .post(`/api/admin/licencias/${licenciaId}/activar`)
+    // Renovar con código sobre una prueba vencida debe mantenerla vencida (y
+    // sin token) hasta que el cliente canjee el código.
+    const renovar = await request(app)
+      .post(`/api/admin/licencias/${licenciaId}/renovar`)
       .set('Authorization', `Bearer ${adminToken}`)
-      .send({});
-    expect(activacion.status).toBe(200);
+      .send({
+        venceEn: new Date(Date.now() + 30 * 86_400_000).toISOString(),
+        graceDias: 0,
+      });
+    expect(renovar.status).toBe(201);
+    expect(renovar.body.codigo).toMatch(/^MICAJA-/);
 
-    const pullActivo = await request(app)
-      .get('/api/sync/pull')
+    const trasRenovar = await withAdmin((client) =>
+      client.query<{ estado: string; vence_en: Date; licencia_firmada: string | null }>(
+        `select l.estado, l.vence_en, d.licencia_firmada
+         from licencias l
+         join dispositivos d on d.empresa_id = l.empresa_id
+         where l.id = $1 and d.id = $2`,
+        [licenciaId, deviceId]
+      )
+    );
+    expect(trasRenovar.rows[0].estado).toBe('vencida');
+    expect(trasRenovar.rows[0].vence_en.getTime()).toBeGreaterThan(Date.now());
+    expect(trasRenovar.rows[0].licencia_firmada).toBeNull();
+
+    const licenciaAunVencida = await request(app)
+      .get('/api/device/licencia')
+      .set('Authorization', `Bearer ${deviceToken}`);
+    expect(licenciaAunVencida.body.estado).toBe('vencida');
+    expect(licenciaAunVencida.body.token).toBeNull();
+
+    const consultaTrasRenovar = await request(app)
+      .get('/api/sync/pull-consulta')
       .query({ deviceId, limit: 500 })
       .set('Authorization', `Bearer ${deviceToken}`);
-    expect(pullActivo.status).toBe(200);
-    expect(pullActivo.body.licencia.estado).toBe('activa');
-    expect(pullActivo.body.licencia.token).toBeTruthy();
+    expect(consultaTrasRenovar.status).toBe(200);
+    expect(consultaTrasRenovar.body.licencia.estado).toBe('vencida');
+    expect(consultaTrasRenovar.body.licencia.token).toBeNull();
+
+    const canje = await request(app).post('/api/activar').send({
+      codigo: renovar.body.codigo,
+      fingerprint,
+      nombre: 'Caja Registro',
+      plataforma: 'android',
+      appVersion: '1.0.0',
+    });
+    expect(canje.status).toBe(201);
+    expect(canje.body.via).toBe('codigo');
+    expect(canje.body.licencia).toBeTruthy();
+
+    const pullRenovado = await request(app)
+      .get('/api/sync/pull')
+      .query({ deviceId, limit: 500 })
+      .set('Authorization', `Bearer ${canje.body.token}`);
+    expect(pullRenovado.status).toBe(200);
+    expect(pullRenovado.body.licencia.estado).toBe('activa');
+    expect(pullRenovado.body.licencia.token).toBe(canje.body.licencia);
+    const payloadRenovado = decodeLicenseToken(canje.body.licencia);
+    expect(payloadRenovado.features).toEqual([...LICENSE_FEATURES]);
+    expect(payloadRenovado.graceUntil).toBe(payloadRenovado.exp);
+
+    // También debe recuperarse tras una activación directa desde el panel.
+    await withAdmin((client) =>
+      client.query(
+        `update licencias set vence_en = now() - interval '1 second' where id = $1`,
+        [licenciaId]
+      )
+    );
+    const activarDirecto = await request(app)
+      .post(`/api/admin/licencias/${licenciaId}/activar`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        venceEn: new Date(Date.now() + 60 * 86_400_000).toISOString(),
+        graceDias: 0,
+      });
+    expect(activarDirecto.status).toBe(200);
+    expect(activarDirecto.body.licencia.estado).toBe('activa');
+
+    const pullDirecto = await request(app)
+      .get('/api/sync/pull')
+      .query({ deviceId, limit: 500 })
+      .set('Authorization', `Bearer ${canje.body.token}`);
+    expect(pullDirecto.status).toBe(200);
+    expect(pullDirecto.body.licencia.estado).toBe('activa');
+    expect(pullDirecto.body.licencia.token).toBeTruthy();
+    expect(pullDirecto.body.licencia.token).not.toBe(canje.body.licencia);
   });
 
   async function entrarComoAdmin(): Promise<string> {

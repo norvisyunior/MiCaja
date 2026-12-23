@@ -46,7 +46,7 @@ const licenciasEfectivas = `
     select l.id, l.empresa_id, l.plan_id, l.estado, l.vence_en, l.grace_dias,
            case
              when l.estado in ('suspendida', 'vencida') then l.estado
-             when now() > l.vence_en + make_interval(days => l.grace_dias) then 'vencida'
+             when now() >= l.vence_en + make_interval(days => l.grace_dias) then 'vencida'
              else l.estado
            end as estado_efectivo
     from licencias l

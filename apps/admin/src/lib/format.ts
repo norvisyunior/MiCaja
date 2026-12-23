@@ -197,7 +197,7 @@ export function estadoLicenciaEfectivo(
     };
   }
 
-  if (!Number.isNaN(fin) && ahora > fin) {
+  if (!Number.isNaN(fin) && ahora >= fin) {
     return { estado: 'vencida', enGracia: false, diasHastaVencer, diasHastaFinGracia };
   }
 
@@ -207,7 +207,7 @@ export function estadoLicenciaEfectivo(
 
   return {
     estado: 'activa',
-    enGracia: !Number.isNaN(vence) && ahora > vence,
+    enGracia: !Number.isNaN(vence) && ahora >= vence,
     diasHastaVencer,
     diasHastaFinGracia,
   };
