@@ -177,6 +177,9 @@ function Contenido() {
     | 'registro'
     | 'activacion'
   >('cargando');
+  const [volverRegistroA, setVolverRegistroA] = useState<'bienvenida' | 'login'>(
+    'bienvenida'
+  );
 
   useSyncAutomatico(db, Boolean(usuario));
 
@@ -218,7 +221,10 @@ function Contenido() {
     return (
       <TerminosScreen
         onAtras={() => setEstado('bienvenida')}
-        onAceptar={() => setEstado('registro')}
+        onAceptar={() => {
+          setVolverRegistroA('bienvenida');
+          setEstado('registro');
+        }}
       />
     );
   }
@@ -231,9 +237,8 @@ function Contenido() {
   if (estado === 'registro') {
     return (
       <RegistroScreen
-        onAtras={() => setEstado('bienvenida')}
+        onAtras={() => setEstado(volverRegistroA)}
         onIniciarSesion={() => setEstado('login')}
-        onConfigurarLocal={() => setEstado('setup')}
       />
     );
   }
@@ -247,7 +252,15 @@ function Contenido() {
       />
     );
   }
-  return <LoginScreen onActivar={() => setEstado('activacion')} />;
+  return (
+    <LoginScreen
+      onActivar={() => setEstado('activacion')}
+      onCrearCuenta={() => {
+        setVolverRegistroA('login');
+        setEstado('registro');
+      }}
+    />
+  );
 }
 
 export default function App() {

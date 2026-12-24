@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
+  esCorreoValido,
   esUsuarioValido,
+  generarUsuarioDesdeCorreo,
   generarUsuarioDesdeNombre,
   normalizarUsuario,
 } from './usuario';
@@ -59,5 +61,38 @@ describe('esUsuarioValido', () => {
 
   it('valida después de recortar espacios exteriores', () => {
     expect(esUsuarioValido('  ana  ')).toBe(true);
+  });
+});
+
+describe('generarUsuarioDesdeCorreo', () => {
+  it('usa el inicio del correo antes de la arroba', () => {
+    expect(generarUsuarioDesdeCorreo('juan.perez@gmail.com')).toBe('juan.perez');
+    expect(generarUsuarioDesdeCorreo('  MARIA_QA@correo.cu ')).toBe('maria_qa');
+    expect(generarUsuarioDesdeCorreo('carlos-1@empresa.com')).toBe('carlos-1');
+  });
+
+  it('quita acentos y símbolos no permitidos del inicio del correo', () => {
+    expect(generarUsuarioDesdeCorreo('josé+ventas@correo.com')).toBe('joseventas');
+  });
+
+  it('limita el resultado a 20 caracteres', () => {
+    const usuario = generarUsuarioDesdeCorreo('abcdefghijklmnopqrstuvwxyz@correo.com');
+    expect(usuario).toBe('abcdefghijklmnopqrst');
+    expect(usuario).toHaveLength(20);
+  });
+
+  it('devuelve null si no hay arroba o el inicio no es un usuario válido', () => {
+    expect(generarUsuarioDesdeCorreo('sin-arroba')).toBeNull();
+    expect(generarUsuarioDesdeCorreo('ab@correo.com')).toBeNull();
+    expect(generarUsuarioDesdeCorreo('@correo.com')).toBeNull();
+  });
+});
+
+describe('esCorreoValido', () => {
+  it('acepta correos con formato básico y rechaza textos incompletos', () => {
+    expect(esCorreoValido('ana@correo.com')).toBe(true);
+    expect(esCorreoValido('ana@correo')).toBe(false);
+    expect(esCorreoValido('ana')).toBe(false);
+    expect(esCorreoValido('')).toBe(false);
   });
 });

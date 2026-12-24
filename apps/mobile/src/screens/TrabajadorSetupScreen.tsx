@@ -12,6 +12,7 @@ import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { crearUsuario, existeNombreUsuario } from '../db/repos/catalogo';
 import { guardarSetting } from '../db/repos/settings';
 import { CLAVE_CODIGO_PENDIENTE, CLAVE_ROL_ACTIVACION, leerSetting } from '../api/config';
+import { consultarDisponibilidadDispositivo } from '../sync/disponibilidadUsuario';
 import { useSesion } from '../store/sesion';
 import { useTema } from '../store/tema';
 import type { Rol, Usuario } from '../types';
@@ -27,9 +28,12 @@ import { fuentes, radius, spacing, typography } from '../theme';
 import { esPinValido } from '../utils/pin';
 import {
   esUsuarioValido,
+  generarUsuarioDesdeCorreo,
   generarUsuarioDesdeNombre,
   normalizarUsuario,
 } from '../utils/usuario';
+
+const MENSAJE_USUARIO_OCUPADO = 'Ese nombre de usuario ya está en uso. Elige otro.';
 
 /**
  * Configuración inicial del dispositivo de un trabajador invitado: solo
@@ -42,6 +46,7 @@ export default function TrabajadorSetupScreen({ onListo }: { onListo?: () => voi
   const { colores } = useTema();
 
   const [nombre, setNombre] = useState('');
+  const [correo, setCorreo] = useState('');
   const [usuario, setUsuario] = useState('');
   const [usuarioTocado, setUsuarioTocado] = useState(false);
   const [pin, setPin] = useState('');
@@ -53,6 +58,7 @@ export default function TrabajadorSetupScreen({ onListo }: { onListo?: () => voi
   const [codigoRecuperacion, setCodigoRecuperacion] = useState<string | null>(null);
 
   const usuarioLimpio = normalizarUsuario(usuario);
+  const usuarioSugerido = generarUsuarioDesdeCorreo(correo);
 
   // La invitación puede ser de administrador o de dependiente: la cuenta
   // local debe crearse con el mismo rol que asignó el negocio.
@@ -87,7 +93,11 @@ export default function TrabajadorSetupScreen({ onListo }: { onListo?: () => voi
     setGuardando(true);
     try {
       if (await existeNombreUsuario(db, usuarioLimpio)) {
-        setError('Ese nombre de usuario ya está en uso en este dispositivo.');
+        setError(MENSAJE_USUARIO_OCUPADO);
+        return;
+      }
+      if ((await consultarDisponibilidadDispositivo(db, usuarioLimpio)) === 'ocupado') {
+        setError(MENSAJE_USUARIO_OCUPADO);
         return;
       }
       const { id, codigoRecuperacion: codigo } = await crearUsuario(db, {
@@ -105,8 +115,12 @@ export default function TrabajadorSetupScreen({ onListo }: { onListo?: () => voi
         activo: true,
       });
       setCodigoRecuperacion(codigo);
-    } catch {
-      setError('No se pudo crear tu cuenta. Intenta de nuevo.');
+    } catch (fallo) {
+      setError(
+        fallo instanceof Error && fallo.message.includes('USUARIO_DUPLICADO')
+          ? MENSAJE_USUARIO_OCUPADO
+          : 'No se pudo crear tu cuenta. Intenta de nuevo.'
+      );
     } finally {
       setGuardando(false);
     }
@@ -169,11 +183,27 @@ export default function TrabajadorSetupScreen({ onListo }: { onListo?: () => voi
                 autoFocus
               />
               <Campo
+                etiqueta="Correo electrónico (opcional)"
+                valor={correo}
+                onChange={(texto) => {
+                  setCorreo(texto);
+                  if (error) setError(null);
+                }}
+                placeholder="Ej.: carlos@correo.com"
+                icono="email"
+                teclado="email-address"
+                autoCapitalize="none"
+                autoCorrect={false}
+                autoComplete="email"
+                textContentType="emailAddress"
+              />
+              <Campo
                 etiqueta="Usuario de acceso"
                 valor={usuario}
                 onChange={(texto) => {
                   setUsuarioTocado(true);
                   setUsuario(texto.replace(/\s/g, '').toLowerCase());
+                  if (error) setError(null);
                 }}
                 placeholder="Ej.: carlos"
                 icono="alternate-email"
@@ -182,6 +212,20 @@ export default function TrabajadorSetupScreen({ onListo }: { onListo?: () => voi
                 autoComplete="username"
                 maxLength={20}
               />
+              {usuarioSugerido && usuarioSugerido !== usuarioLimpio ? (
+                <Boton
+                  titulo={`Usar inicio del correo: ${usuarioSugerido}`}
+                  icono="alternate-email"
+                  variante="secundario"
+                  tamanio="sm"
+                  onPress={() => {
+                    setUsuario(usuarioSugerido);
+                    setUsuarioTocado(true);
+                    setError(null);
+                  }}
+                  estilo={{ marginTop: -spacing.xs, marginBottom: spacing.md }}
+                />
+              ) : null}
               <Campo
                 etiqueta="Contraseña (4 dígitos)"
                 valor={pin}

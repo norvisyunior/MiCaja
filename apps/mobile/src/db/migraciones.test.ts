@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { asegurarEstructuraV13, limpiarCatalogoDemo } from './migraciones';
+import {
+  asegurarEstructuraV13,
+  asegurarUsernames,
+  limpiarCatalogoDemo,
+} from './migraciones';
 
 interface CategoriaDemo {
   id: number;
@@ -120,6 +124,39 @@ function dbDemo(opciones: OpcionesFake = {}) {
 
   return { db: db as never, sentencias };
 }
+
+describe('asegurarUsernames', () => {
+  it('renombra duplicados históricos y rellena vacíos sin repetir nombres', async () => {
+    const filas = [
+      { id: 1, nombre: 'Juan', usuario: 'juan' },
+      { id: 2, nombre: 'Otro Juan', usuario: 'JUAN' },
+      { id: 3, nombre: 'Ana', usuario: '' },
+      { id: 4, nombre: 'Juan', usuario: null },
+      { id: 5, nombre: 'Ana', usuario: null },
+    ];
+    const db = {
+      getAllAsync: async (sql: string) => (sql.includes('FROM usuarios') ? filas : []),
+      runAsync: async (sql: string, ...parametros: unknown[]) => {
+        if (sql.includes('UPDATE usuarios SET usuario')) {
+          const [usuario, id] = parametros;
+          const fila = filas.find((item) => item.id === id);
+          if (fila) fila.usuario = String(usuario);
+        }
+      },
+    };
+
+    await asegurarUsernames(db as never);
+
+    expect(filas.map((fila) => fila.usuario)).toEqual([
+      'juan',
+      'juan2',
+      'ana',
+      'juan3',
+      'ana2',
+    ]);
+    expect(new Set(filas.map((fila) => fila.usuario?.toLowerCase())).size).toBe(filas.length);
+  });
+});
 
 describe('limpiarCatalogoDemo', () => {
   it('borra el catálogo demo intacto y sus operaciones pendientes', async () => {

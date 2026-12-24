@@ -79,7 +79,7 @@ export default function SetupScreen({ onCancelar }: { onCancelar?: () => void })
     setGuardando(true);
     try {
       if (await existeNombreUsuario(db, usuarioLimpio)) {
-        setError('Ese nombre de usuario ya está en uso.');
+        setError('Ese nombre de usuario ya está en uso. Elige otro.');
         return;
       }
       await reiniciarLicenciaDelNegocio(db);

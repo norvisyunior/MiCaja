@@ -15,6 +15,8 @@ const MENSAJES: Record<string, string> = {
   TIEMPO_AGOTADO: 'El servidor tardó demasiado en responder. Inténtalo otra vez.',
   ERROR_INTERNO: 'El servidor tuvo un error. Inténtalo de nuevo en unos segundos.',
   NO_ENCONTRADO: 'La ruta solicitada no existe en la API.',
+  USUARIO_DUPLICADO: 'Ese nombre de usuario ya está en uso. Elige otro.',
+  USUARIO_INVALIDO: 'El usuario debe tener de 3 a 40 caracteres: letras, números, punto, guion o guion bajo.',
 };
 
 export function mensajeError(error: unknown): string {

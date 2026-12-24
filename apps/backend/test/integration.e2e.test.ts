@@ -10,6 +10,16 @@ import { verificarLicenciaConClave } from '../src/services/licencias';
 
 const ejecutar = Boolean(process.env.DATABASE_URL && process.env.LICENSE_PRIVATE_KEY);
 
+function hashPin(pin: string): string {
+  const sha256 = (valor: string) => crypto.createHash('sha256').update(valor).digest('hex');
+  const salt = crypto.randomBytes(16).toString('hex');
+  let hash = sha256(`${salt}:${pin}`);
+  for (let i = 0; i < 1000; i += 1) {
+    hash = sha256(`${salt}${hash}`);
+  }
+  return `sha256it$1000$${salt}$${hash}`;
+}
+
 describe.skipIf(!ejecutar)('flujo E2E de activación y sincronización', () => {
   const app = createApp();
   const sufijo = `${Date.now().toString(36)}${Math.floor(Math.random() * 1000)}`;
@@ -816,6 +826,141 @@ describe.skipIf(!ejecutar)('flujo E2E de activación y sincronización', () => {
     expect(pullDirecto.body.licencia.estado).toBe('activa');
     expect(pullDirecto.body.licencia.token).toBeTruthy();
     expect(pullDirecto.body.licencia.token).not.toBe(canje.body.licencia);
+  });
+
+  it('crea el administrador en el registro y rechaza usuarios duplicados entre negocios', async () => {
+    const usuario = `reg-${sufijo}`;
+    const pin = '4321';
+    const pinHash = hashPin(pin);
+    const base = {
+      propietario: 'Propietario Registro Duplicado',
+      planCodigo: 'basico',
+      plataforma: 'android',
+      appVersion: '1.0.0',
+      usuario,
+      pinHash,
+    };
+
+    const primero = await request(app)
+      .post('/api/registro')
+      .send({
+        ...base,
+        nombre: `Empresa Registro A ${sufijo}`,
+        fingerprint: `registro-dup-a-${sufijo}`,
+        nombreDispositivo: 'Caja Registro A',
+      });
+    expect(primero.status).toBe(201);
+    expect(primero.body.usuario).toMatchObject({
+      usuario,
+      rol: 'propietario',
+      activo: true,
+      version: 1,
+    });
+    const empresaPrimeraId = primero.body.empresa.id as string;
+
+    try {
+      const login = await request(app).post('/api/auth/usuario').send({
+        usuario,
+        pin,
+        fingerprint: `registro-dup-login-${sufijo}`,
+        nombre: 'Caja Login',
+        plataforma: 'android',
+        appVersion: '1.0.0',
+      });
+      expect(login.status).toBe(200);
+      expect(login.body.usuario.id).toBe(primero.body.usuario.id);
+      expect(login.body.empresa.id).toBe(empresaPrimeraId);
+
+      const segundo = await request(app)
+        .post('/api/registro')
+        .send({
+          ...base,
+          usuario: usuario.toUpperCase(),
+          nombre: `Empresa Registro B ${sufijo}`,
+          fingerprint: `registro-dup-b-${sufijo}`,
+          nombreDispositivo: 'Caja Registro B',
+        });
+      expect(segundo.status).toBe(409);
+      expect(segundo.body.error).toBe('USUARIO_DUPLICADO');
+
+      const restantes = await withAdmin((client) =>
+        client.query<{ n: string }>(
+          `select count(*)::text as n from empresas where nombre = $1`,
+          [`Empresa Registro B ${sufijo}`]
+        )
+      );
+      expect(restantes.rows[0].n).toBe('0');
+    } finally {
+      await withAdmin((client) =>
+        client.query(`delete from empresas where id = $1`, [empresaPrimeraId])
+      );
+    }
+  });
+
+  it('valida disponibilidad y rechaza duplicados al crear o editar desde el panel', async () => {
+    const sinToken = await request(app)
+      .get('/api/admin/usuarios/disponible')
+      .query({ usuario: `libre-${sufijo}` });
+    expect(sinToken.status).toBe(401);
+
+    const adminToken = await entrarComoAdmin();
+    const usuarioA = `adma-${sufijo}`;
+    const usuarioB = `admb-${sufijo}`;
+    const usuarioLibre = `libre-${sufijo}`;
+
+    const crearA = await request(app)
+      .post('/api/admin/usuarios')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ empresaId, nombre: 'Usuario Panel A', usuario: usuarioA, rol: 'dependiente' });
+    expect(crearA.status).toBe(201);
+    const idA = crearA.body.usuario.id as string;
+
+    const crearB = await request(app)
+      .post('/api/admin/usuarios')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ empresaId, nombre: 'Usuario Panel B', usuario: usuarioB, rol: 'dependiente' });
+    expect(crearB.status).toBe(201);
+    const idB = crearB.body.usuario.id as string;
+
+    const duplicadoAlta = await request(app)
+      .post('/api/admin/usuarios')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        empresaId,
+        nombre: 'Usuario Duplicado',
+        usuario: usuarioA.toUpperCase(),
+        rol: 'dependiente',
+      });
+    expect(duplicadoAlta.status).toBe(409);
+    expect(duplicadoAlta.body.error).toBe('USUARIO_DUPLICADO');
+
+    const duplicadoEdicion = await request(app)
+      .patch(`/api/admin/usuarios/${idB}`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ usuario: usuarioA.toUpperCase() });
+    expect(duplicadoEdicion.status).toBe(409);
+    expect(duplicadoEdicion.body.error).toBe('USUARIO_DUPLICADO');
+
+    const propia = await request(app)
+      .get('/api/admin/usuarios/disponible')
+      .query({ usuario: usuarioA.toUpperCase(), exceptoId: idA })
+      .set('Authorization', `Bearer ${adminToken}`);
+    expect(propia.status).toBe(200);
+    expect(propia.body).toEqual({ usuario: usuarioA, disponible: true });
+
+    const ajena = await request(app)
+      .get('/api/admin/usuarios/disponible')
+      .query({ usuario: usuarioA, exceptoId: idB })
+      .set('Authorization', `Bearer ${adminToken}`);
+    expect(ajena.status).toBe(200);
+    expect(ajena.body).toEqual({ usuario: usuarioA, disponible: false });
+
+    const libre = await request(app)
+      .get('/api/admin/usuarios/disponible')
+      .query({ usuario: usuarioLibre })
+      .set('Authorization', `Bearer ${adminToken}`);
+    expect(libre.status).toBe(200);
+    expect(libre.body).toEqual({ usuario: usuarioLibre, disponible: true });
   });
 
   async function entrarComoAdmin(): Promise<string> {

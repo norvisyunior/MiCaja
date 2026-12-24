@@ -363,6 +363,14 @@ export interface NuevoUsuario {
   pin: string;
 }
 
+export interface OpcionesCrearUsuario {
+  /** UUID asignado por el servidor cuando la cuenta ya se creó allí. */
+  uuid?: string;
+  version?: number;
+  /** Hash ya calculado para no generar otro distinto al registrado en la nube. */
+  pinHash?: string;
+}
+
 export async function listarUsuariosActivos(db: SQLiteDatabase): Promise<Usuario[]> {
   const contexto = await obtenerContextoLocal(db);
   const filas = await db.getAllAsync<FilaUsuario>(
@@ -398,11 +406,12 @@ export async function obtenerUsuario(
 
 export async function crearUsuario(
   db: SQLiteDatabase,
-  u: NuevoUsuario
+  u: NuevoUsuario,
+  opciones: OpcionesCrearUsuario = {}
 ): Promise<{ id: number; codigoRecuperacion: string }> {
   const codigoRecuperacion = generarCodigoRecuperacion();
   const [pinHash, codigoHash] = await Promise.all([
-    crearPinHash(u.pin),
+    opciones.pinHash ? Promise.resolve(opciones.pinHash) : crearPinHash(u.pin),
     crearHashCodigoRecuperacion(codigoRecuperacion),
   ]);
   let usuarioId = 0;
@@ -414,8 +423,8 @@ export async function crearUsuario(
       `INSERT INTO usuarios
          (uuid, empresa_id, nombre, usuario, rol, pin, codigo_recuperacion, activo,
           intentos_fallidos, bloqueado_hasta, updated_at, deleted_at, version)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, NULL, ?, NULL, 1)`,
-      nuevoUuid(),
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, NULL, ?, NULL, ?)`,
+      opciones.uuid ?? nuevoUuid(),
       contexto.empresaId,
       u.nombre,
       normalizarUsuario(u.usuario),
@@ -423,7 +432,8 @@ export async function crearUsuario(
       pinHash,
       codigoHash,
       u.activo ? 1 : 0,
-      ahora
+      ahora,
+      opciones.version ?? 1
     );
     usuarioId = res.lastInsertRowId;
     await encolarUsuarioUpsert(db, usuarioId);

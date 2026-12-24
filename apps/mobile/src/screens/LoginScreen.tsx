@@ -185,7 +185,13 @@ function mensajeErrorLoginGlobal(error: ErrorApi): {
   }
 }
 
-export default function LoginScreen({ onActivar }: { onActivar?: () => void }) {
+export default function LoginScreen({
+  onActivar,
+  onCrearCuenta,
+}: {
+  onActivar?: () => void;
+  onCrearCuenta?: () => void;
+}) {
   const db = useSQLiteContext();
   const iniciar = useSesion((s) => s.iniciar);
   const vaciarCarrito = useCarrito((s) => s.vaciar);
@@ -918,6 +924,17 @@ export default function LoginScreen({ onActivar }: { onActivar?: () => void }) {
                     ¿Olvidaste tu contraseña?
                   </Text>
                 </Pressable>
+
+                {onCrearCuenta ? (
+                  <Boton
+                    titulo="Crear cuenta"
+                    icono="person-add"
+                    variante="secundario"
+                    tamanio="md"
+                    onPress={onCrearCuenta}
+                    estilo={{ marginTop: spacing.md }}
+                  />
+                ) : null}
               </>
             )}
           </Animated.View>

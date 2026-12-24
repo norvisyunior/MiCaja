@@ -510,4 +510,86 @@ describe.skipIf(!ejecutar)('login global por usuario y PIN', () => {
     expect(respuesta.body.rol).toBe('dependiente');
     expect(respuesta.body.usuario.id).toBe(nuevoId);
   });
+
+  it('consulta la disponibilidad global desde el endpoint público', async () => {
+    const libre = await request(app)
+      .get('/api/registro/usuario-disponible')
+      .query({ usuario: `libre-${sufijo}` });
+    expect(libre.status).toBe(200);
+    expect(libre.body).toEqual({ usuario: `libre-${sufijo}`, disponible: true });
+
+    const ocupado = await request(app)
+      .get('/api/registro/usuario-disponible')
+      .query({ usuario: usuarioBasico.toUpperCase() });
+    expect(ocupado.status).toBe(200);
+    expect(ocupado.body).toEqual({ usuario: usuarioBasico, disponible: false });
+
+    const inactivo = await request(app)
+      .get('/api/registro/usuario-disponible')
+      .query({ usuario: usuarioInactivo });
+    expect(inactivo.status).toBe(200);
+    expect(inactivo.body.disponible).toBe(false);
+
+    const borrado = `borrado-${sufijo}`;
+    await withAdmin((client) =>
+      client.query(
+        `insert into usuarios
+           (id, empresa_id, nombre, usuario, rol, activo, password_hash, deleted_at)
+         values ($1, $2, 'Usuario Borrado', $3, 'dependiente', false, $4, now())`,
+        [crypto.randomUUID(), empresaBasicoId, borrado, pinHash]
+      )
+    );
+    const eliminado = await request(app)
+      .get('/api/registro/usuario-disponible')
+      .query({ usuario: borrado.toUpperCase() });
+    expect(eliminado.status).toBe(200);
+    expect(eliminado.body).toEqual({ usuario: borrado, disponible: true });
+
+    const invalido = await request(app)
+      .get('/api/registro/usuario-disponible')
+      .query({ usuario: 'ab' });
+    expect(invalido.status).toBe(400);
+    expect(invalido.body.error).toBe('DATOS_INVALIDOS');
+  });
+
+  it('consulta disponibilidad autenticada por dispositivo y excluye la cuenta editada', async () => {
+    const sinToken = await request(app)
+      .get('/api/device/usuario-disponible')
+      .query({ usuario: `libre-${sufijo}` });
+    expect(sinToken.status).toBe(401);
+
+    const sesion = await login(usuarioPro, `disp-pro-${sufijo}`);
+    expect(sesion.status).toBe(200);
+    const token = sesion.body.token as string;
+
+    // La unicidad es global: otra empresa ocupa el nombre.
+    const otroNegocio = await request(app)
+      .get('/api/device/usuario-disponible')
+      .query({ usuario: usuarioBasico.toUpperCase() })
+      .set('Authorization', `Bearer ${token}`);
+    expect(otroNegocio.status).toBe(200);
+    expect(otroNegocio.body).toEqual({ usuario: usuarioBasico, disponible: false });
+
+    // El propio nombre está libre para la misma cuenta si se excluye su id.
+    const propia = await request(app)
+      .get('/api/device/usuario-disponible')
+      .query({ usuario: usuarioPro, exceptoId: ids.ownerPro })
+      .set('Authorization', `Bearer ${token}`);
+    expect(propia.status).toBe(200);
+    expect(propia.body).toEqual({ usuario: usuarioPro, disponible: true });
+
+    const sinExclusion = await request(app)
+      .get('/api/device/usuario-disponible')
+      .query({ usuario: usuarioPro })
+      .set('Authorization', `Bearer ${token}`);
+    expect(sinExclusion.status).toBe(200);
+    expect(sinExclusion.body).toEqual({ usuario: usuarioPro, disponible: false });
+
+    const libre = await request(app)
+      .get('/api/device/usuario-disponible')
+      .query({ usuario: `libre-dev-${sufijo}` })
+      .set('Authorization', `Bearer ${token}`);
+    expect(libre.status).toBe(200);
+    expect(libre.body).toEqual({ usuario: `libre-dev-${sufijo}`, disponible: true });
+  });
 });

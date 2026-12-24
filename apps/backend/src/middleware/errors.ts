@@ -17,6 +17,18 @@ export function notFound(req: Request, res: Response): void {
   res.status(404).json({ error: 'NO_ENCONTRADO', path: req.path });
 }
 
+function esZodError(error: unknown): error is ZodError {
+  // @micaja/shared puede resolver su propia copia de zod; sus errores de
+  // validación no son `instanceof` la copia local del backend.
+  return (
+    error instanceof ZodError ||
+    (typeof error === 'object' &&
+      error !== null &&
+      (error as { name?: string }).name === 'ZodError' &&
+      Array.isArray((error as { issues?: unknown }).issues))
+  );
+}
+
 export function errorHandler(
   error: unknown,
   _req: Request,
@@ -32,7 +44,7 @@ export function errorHandler(
     return;
   }
 
-  if (error instanceof ZodError) {
+  if (esZodError(error)) {
     res.status(400).json({
       error: 'DATOS_INVALIDOS',
       details: error.issues.map((issue) => ({

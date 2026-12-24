@@ -114,6 +114,15 @@ describe('registroSchema', () => {
 });
 
 describe('registroPublicoSchema', () => {
+  const base = {
+    nombre: 'Bodega',
+    propietario: 'María',
+    fingerprint: 'fingerprint-123',
+    nombreDispositivo: 'Caja mostrador',
+    plataforma: 'android' as const,
+  };
+  const pinHash = `sha256it$1000$${'a'.repeat(32)}$${'b'.repeat(64)}`;
+
   it('exige la identidad de la instalación', () => {
     expect(() =>
       registroPublicoSchema.parse({
@@ -122,14 +131,27 @@ describe('registroPublicoSchema', () => {
       })
     ).toThrow();
 
-    const data = registroPublicoSchema.parse({
-      nombre: 'Bodega',
-      propietario: 'María',
-      fingerprint: 'fingerprint-123',
-      nombreDispositivo: 'Caja mostrador',
-      plataforma: 'android',
-    });
+    const data = registroPublicoSchema.parse(base);
     expect(data.appVersion).toBe('');
+  });
+
+  it('normaliza el usuario nuevo y exige su pinHash junto a él', () => {
+    const data = registroPublicoSchema.parse({
+      ...base,
+      usuario: '  Ana_QA1  ',
+      pinHash,
+    });
+    expect(data.usuario).toBe('ana_qa1');
+
+    expect(() =>
+      registroPublicoSchema.parse({ ...base, usuario: 'anaqa' })
+    ).toThrow();
+    expect(() =>
+      registroPublicoSchema.parse({ ...base, pinHash })
+    ).toThrow();
+    expect(() =>
+      registroPublicoSchema.parse({ ...base, usuario: 'ana qa', pinHash })
+    ).toThrow();
   });
 });
 

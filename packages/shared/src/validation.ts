@@ -102,15 +102,66 @@ export type RegistroInput = z.infer<typeof registroSchema>;
  * instalación se identifica para quedar vinculada con su licencia de prueba
  * gratis de 7 días (todas las funciones, sin días de gracia). Al vencer, la
  * app pasa a modo consulta hasta que el administrador active la licencia paga.
+ *
+ * El nombre de usuario y el hash del PIN son opcionales para mantener
+ * compatibilidad con APK anteriores. La app nueva los envía para crear la
+ * cuenta del administrador en la misma transacción y garantizar que el
+ * usuario sea único globalmente antes de crear el negocio.
  */
-export const registroPublicoSchema = registroSchema.extend({
-  fingerprint: z.string().min(8).max(200),
-  nombreDispositivo: z.string().trim().min(1).max(80),
-  plataforma: z.enum(PLATAFORMAS),
-  appVersion: z.string().max(50).default(''),
-});
+const usuarioRegistroSchema = z
+  .string()
+  .trim()
+  .min(3)
+  .max(20)
+  .regex(/^[a-zA-Z0-9._-]+$/, 'USUARIO_INVALIDO')
+  .transform((valor) => valor.toLowerCase());
+
+const pinHashRegistroSchema = z
+  .string()
+  .regex(
+    /^(?:sha256it\$\d{1,6}\$[0-9a-f]{32}\$[0-9a-f]{64}|sha256\$[0-9a-f]{32}\$[0-9a-f]{64})$/,
+    'PIN_HASH_INVALIDO'
+  );
+
+export const registroPublicoSchema = registroSchema
+  .extend({
+    fingerprint: z.string().min(8).max(200),
+    nombreDispositivo: z.string().trim().min(1).max(80),
+    plataforma: z.enum(PLATAFORMAS),
+    appVersion: z.string().max(50).default(''),
+    usuario: usuarioRegistroSchema.optional(),
+    pinHash: pinHashRegistroSchema.optional(),
+  })
+  .superRefine((data, ctx) => {
+    if ((data.usuario === undefined) !== (data.pinHash === undefined)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['usuario'],
+        message: 'USUARIO_Y_PIN_HASH_REQUERIDOS',
+      });
+    }
+  });
 
 export type RegistroPublicoInput = z.infer<typeof registroPublicoSchema>;
+
+/**
+ * Consulta de disponibilidad global de un nombre de usuario. Se usa antes de
+ * crear o editar una cuenta para avisar al usuario sin exponer datos de la
+ * cuenta que ya lo ocupa. `exceptoId` permite editar la propia cuenta sin que
+ * su nombre actual cuente como duplicado.
+ */
+export const usuarioDisponibleQuerySchema = z.object({
+  usuario: z
+    .string()
+    .trim()
+    .min(3)
+    .max(40)
+    .regex(/^[a-zA-Z0-9._-]+$/, 'USUARIO_INVALIDO')
+    .transform((valor) => valor.toLowerCase()),
+  exceptoId: uuidSchema.optional(),
+});
+
+export type UsuarioDisponibleQuery = z.infer<typeof usuarioDisponibleQuerySchema>;
 
 export const licenciaInputSchema = z.object({
   empresaId: uuidSchema,

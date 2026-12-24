@@ -34,6 +34,7 @@ import { exportarVentasPDF, type RangoExportacion } from '../db/exportar';
 import { exportarBackup, seleccionarArchivoRestore, validarArchivoRestore, restaurarBackup } from '../db/backup';
 import { encolarUsuarioUpsert } from '../db/sync/encolar';
 import { leerTokenDispositivo } from '../api/config';
+import { consultarDisponibilidadDispositivo } from '../sync/disponibilidadUsuario';
 import { activarConCodigo, nombreDispositivoPorDefecto } from '../sync/activacion';
 import {
   refrescarEstadoSync,
@@ -65,6 +66,7 @@ import {
 import { fuentes, gradientes, paletaProductos, radius, sombraTarjeta, spacing, typography } from '../theme';
 import {
   esUsuarioValido,
+  generarUsuarioDesdeCorreo,
   generarUsuarioDesdeNombre,
   normalizarUsuario,
 } from '../utils/usuario';
@@ -1064,6 +1066,7 @@ function UsuariosVista({ onAtras }: { onAtras: () => void }) {
     abierto: boolean;
     editar: Usuario | null;
     nombre: string;
+    correo: string;
     usuario: string;
     usuarioTocado: boolean;
     rol: 'admin' | 'dependiente';
@@ -1073,6 +1076,7 @@ function UsuariosVista({ onAtras }: { onAtras: () => void }) {
     abierto: false,
     editar: null,
     nombre: '',
+    correo: '',
     usuario: '',
     usuarioTocado: false,
     rol: 'dependiente',
@@ -1080,6 +1084,7 @@ function UsuariosVista({ onAtras }: { onAtras: () => void }) {
     activo: true,
   });
   const [borrando, setBorrando] = useState<Usuario | null>(null);
+  const [guardandoUsuario, setGuardandoUsuario] = useState(false);
   const [codigoNuevo, setCodigoNuevo] = useState<{ nombre: string; codigo: string } | null>(null);
 
   const cargar = useCallback(async () => {
@@ -1093,8 +1098,10 @@ function UsuariosVista({ onAtras }: { onAtras: () => void }) {
   );
 
   const admins = usuarios.filter((u) => u.rol === 'admin');
+  const usuarioSugerido = form.editar ? null : generarUsuarioDesdeCorreo(form.correo);
 
   async function guardar() {
+    if (guardandoUsuario) return;
     if (!form.nombre.trim()) {
       mostrarAviso('Falta el nombre', 'Escribe el nombre del usuario.');
       return;
@@ -1105,10 +1112,6 @@ function UsuariosVista({ onAtras }: { onAtras: () => void }) {
         'Usuario inválido',
         'El usuario debe tener de 3 a 20 caracteres: letras, números, punto, guion o guion bajo.'
       );
-      return;
-    }
-    if (await existeNombreUsuario(db, usuarioLimpio, form.editar?.id)) {
-      mostrarAviso('Usuario en uso', 'Ese nombre de usuario ya está tomado.');
       return;
     }
     const editar = form.editar;
@@ -1125,25 +1128,59 @@ function UsuariosVista({ onAtras }: { onAtras: () => void }) {
       mostrarAviso('No permitido', 'Debe existir al menos un administrador.');
       return;
     }
-    const datos = {
-      nombre: form.nombre.trim(),
-      usuario: usuarioLimpio,
-      rol: form.rol,
-      activo: form.activo,
-    };
-    let codigoNuevoUsuario: { nombre: string; codigo: string } | null = null;
-    if (editar) {
-      await actualizarUsuario(db, { ...datos, id: editar.id }, pinNuevo || undefined);
-    } else {
-      const resultado = await crearUsuario(db, { ...datos, pin: pinNuevo });
-      codigoNuevoUsuario = {
-        nombre: datos.nombre,
-        codigo: resultado.codigoRecuperacion,
+
+    setGuardandoUsuario(true);
+    try {
+      if (await existeNombreUsuario(db, usuarioLimpio, editar?.id)) {
+        mostrarAviso('Usuario en uso', 'Ese nombre de usuario ya está en uso. Elige otro.');
+        return;
+      }
+
+      const nombreCambia = !editar || usuarioLimpio !== normalizarUsuario(editar.usuario);
+      if (nombreCambia) {
+        const disponibilidad = await consultarDisponibilidadDispositivo(
+          db,
+          usuarioLimpio,
+          editar?.uuid
+        );
+        if (disponibilidad === 'ocupado') {
+          mostrarAviso('Usuario en uso', 'Ese nombre de usuario ya está en uso. Elige otro.');
+          return;
+        }
+      }
+
+      const datos = {
+        nombre: form.nombre.trim(),
+        usuario: usuarioLimpio,
+        rol: form.rol,
+        activo: form.activo,
       };
+      let codigoNuevoUsuario: { nombre: string; codigo: string } | null = null;
+      if (editar) {
+        await actualizarUsuario(db, { ...datos, id: editar.id }, pinNuevo || undefined);
+      } else {
+        const resultado = await crearUsuario(db, { ...datos, pin: pinNuevo });
+        codigoNuevoUsuario = {
+          nombre: datos.nombre,
+          codigo: resultado.codigoRecuperacion,
+        };
+      }
+      setForm((f) => ({ ...f, abierto: false }));
+      await cargar();
+      if (codigoNuevoUsuario) setCodigoNuevo(codigoNuevoUsuario);
+    } catch (fallo) {
+      const mensaje =
+        fallo instanceof Error &&
+        (fallo.message.includes('USUARIO_DUPLICADO') ||
+          /UNIQUE constraint failed: usuarios\.usuario/i.test(fallo.message))
+          ? 'Ese nombre de usuario ya está en uso. Elige otro.'
+          : fallo instanceof Error
+            ? fallo.message
+            : 'No se pudo guardar el usuario.';
+      mostrarAviso('No se pudo guardar', mensaje);
+    } finally {
+      setGuardandoUsuario(false);
     }
-    setForm((f) => ({ ...f, abierto: false }));
-    await cargar();
-    if (codigoNuevoUsuario) setCodigoNuevo(codigoNuevoUsuario);
   }
 
   async function generarCodigo(u: Usuario) {
@@ -1216,6 +1253,7 @@ function UsuariosVista({ onAtras }: { onAtras: () => void }) {
                 abierto: true,
                 editar: null,
                 nombre: '',
+                correo: '',
                 usuario: '',
                 usuarioTocado: false,
                 rol: 'dependiente',
@@ -1305,6 +1343,7 @@ function UsuariosVista({ onAtras }: { onAtras: () => void }) {
                   abierto: true,
                   editar: u,
                   nombre: u.nombre,
+                  correo: '',
                   usuario: u.usuario,
                   usuarioTocado: true,
                   rol: u.rol,
@@ -1329,7 +1368,15 @@ function UsuariosVista({ onAtras }: { onAtras: () => void }) {
         visible={form.abierto}
         onCerrar={() => setForm((f) => ({ ...f, abierto: false }))}
         titulo={form.editar ? 'Editar usuario' : 'Nuevo usuario'}
-        pie={<Boton titulo="Guardar" icono="save" tamanio="lg" onPress={guardar} />}
+        pie={
+          <Boton
+            titulo="Guardar"
+            icono="save"
+            tamanio="lg"
+            cargando={guardandoUsuario}
+            onPress={guardar}
+          />
+        }
       >
         <Campo
           etiqueta="Nombre"
@@ -1344,6 +1391,20 @@ function UsuariosVista({ onAtras }: { onAtras: () => void }) {
           placeholder="Ej.: María"
           autoFocus
         />
+        {!form.editar ? (
+          <Campo
+            etiqueta="Correo electrónico (opcional)"
+            valor={form.correo}
+            onChange={(texto) => setForm((f) => ({ ...f, correo: texto }))}
+            placeholder="Ej.: maria@correo.com"
+            icono="email"
+            teclado="email-address"
+            autoCapitalize="none"
+            autoCorrect={false}
+            autoComplete="email"
+            textContentType="emailAddress"
+          />
+        ) : null}
         <Campo
           etiqueta="Usuario de acceso"
           valor={form.usuario}
@@ -1362,8 +1423,24 @@ function UsuariosVista({ onAtras }: { onAtras: () => void }) {
           textContentType="username"
           maxLength={20}
         />
+        {usuarioSugerido && usuarioSugerido !== normalizarUsuario(form.usuario) ? (
+          <Boton
+            titulo={`Usar inicio del correo: ${usuarioSugerido}`}
+            icono="alternate-email"
+            variante="secundario"
+            tamanio="sm"
+            onPress={() =>
+              setForm((f) => ({
+                ...f,
+                usuario: usuarioSugerido,
+                usuarioTocado: true,
+              }))
+            }
+            estilo={{ marginTop: -spacing.xs, marginBottom: spacing.md }}
+          />
+        ) : null}
         <Text style={[styles.formAyuda, { color: colores.textoSuave }]}>
-          Con este usuario y su contraseña se inicia sesión.
+          Con este usuario y su contraseña se inicia sesión. El nombre es único: si ya está en uso, elige otro.
         </Text>
         <Text style={[styles.formEtiqueta, { color: colores.textoSuave }]}>Rol</Text>
         <View style={{ flexDirection: 'row', gap: spacing.sm, marginBottom: spacing.sm }}>

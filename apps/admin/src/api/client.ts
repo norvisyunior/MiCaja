@@ -405,6 +405,10 @@ export const apiControl = {
     }),
   eliminarUsuario: (id: string) =>
     peticion<void>(`/api/admin/usuarios/${id}`, { method: 'DELETE' }),
+  usuarioDisponible: (usuario: string, exceptoId?: string) =>
+    peticion<{ usuario: string; disponible: boolean }>(
+      conParametros('/api/admin/usuarios/disponible', { usuario, exceptoId })
+    ),
 
   categorias: (parametros: ParametrosControl) =>
     listar('/api/admin/catalogo/categorias', parametros),

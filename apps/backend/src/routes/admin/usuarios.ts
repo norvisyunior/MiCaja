@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { USUARIO_ROLES, uuidSchema } from '@micaja/shared';
+import { USUARIO_ROLES, usuarioDisponibleQuerySchema, uuidSchema } from '@micaja/shared';
 import { withAdmin } from '../../db';
 import { requireAdmin } from '../../middleware/auth';
 import { ApiError } from '../../middleware/errors';
@@ -107,6 +107,25 @@ async function protegerCambio(
 export const adminUsuariosRouter = Router();
 
 adminUsuariosRouter.use(requireAdmin);
+
+adminUsuariosRouter.get(
+  '/disponible',
+  asyncHandler(async (req, res) => {
+    const data = usuarioDisponibleQuerySchema.parse(req.query);
+    const resultado = await withAdmin((client) =>
+      client.query<{ existe: boolean }>(
+        `select exists(
+           select 1 from usuarios
+           where deleted_at is null
+             and lower(usuario) = $1
+             and ($2::uuid is null or id <> $2::uuid)
+         ) as existe`,
+        [data.usuario, data.exceptoId ?? null]
+      )
+    );
+    res.json({ usuario: data.usuario, disponible: !resultado.rows[0]?.existe });
+  })
+);
 
 adminUsuariosRouter.get(
   '/',

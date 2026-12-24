@@ -1,8 +1,8 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import type { PoolClient } from 'pg';
-import { invitacionSchema } from '@micaja/shared';
-import { withTenant } from '../db';
+import { invitacionSchema, usuarioDisponibleQuerySchema } from '@micaja/shared';
+import { withAdmin, withTenant } from '../db';
 import { requireDevice } from '../middleware/auth';
 import { ApiError } from '../middleware/errors';
 import { asyncHandler } from '../middleware/async-handler';
@@ -16,6 +16,34 @@ import {
 export const deviceRouter = Router();
 
 deviceRouter.use(requireDevice);
+
+deviceRouter.get(
+  '/usuario-disponible',
+  asyncHandler(async (req, res) => {
+    const data = usuarioDisponibleQuerySchema.parse(req.query);
+    const dispositivo = req.device!;
+
+    await withTenant(dispositivo.empresaId, async (client) => {
+      await exigirDispositivoActivo(client, dispositivo.empresaId, dispositivo.deviceId);
+    });
+
+    // La unicidad es global entre negocios: la consulta debe hacerse en
+    // contexto administrativo para que RLS no la limite al tenant actual.
+    const resultado = await withAdmin((client) =>
+      client.query<{ existe: boolean }>(
+        `select exists(
+           select 1 from usuarios
+           where deleted_at is null
+             and lower(usuario) = $1
+             and ($2::uuid is null or id <> $2::uuid)
+         ) as existe`,
+        [data.usuario, data.exceptoId ?? null]
+      )
+    );
+
+    res.json({ usuario: data.usuario, disponible: !resultado.rows[0]?.existe });
+  })
+);
 
 async function exigirDispositivoActivo(
   client: PoolClient,

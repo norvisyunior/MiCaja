@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import rateLimit from 'express-rate-limit';
-import { registroPublicoSchema } from '@micaja/shared';
+import { registroPublicoSchema, usuarioDisponibleQuerySchema } from '@micaja/shared';
 import { withAdmin } from '../db';
 import { env } from '../config';
 import { ApiError } from '../middleware/errors';
@@ -36,6 +36,15 @@ interface DispositivoRow {
   plataforma: string;
 }
 
+interface UsuarioRow {
+  id: string;
+  nombre: string;
+  usuario: string;
+  rol: string;
+  activo: boolean;
+  version: number;
+}
+
 const limitadorRegistro = rateLimit({
   windowMs: 60 * 60_000,
   limit: 10,
@@ -44,7 +53,35 @@ const limitadorRegistro = rateLimit({
   skip: () => env.NODE_ENV === 'test',
 });
 
+const limitadorDisponibilidad = rateLimit({
+  windowMs: 15 * 60_000,
+  limit: 120,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  skip: () => env.NODE_ENV === 'test',
+});
+
 export const registroRouter = Router();
+
+registroRouter.get(
+  '/registro/usuario-disponible',
+  limitadorDisponibilidad,
+  asyncHandler(async (req, res) => {
+    const data = usuarioDisponibleQuerySchema.parse(req.query);
+
+    const resultado = await withAdmin((client) =>
+      client.query<{ existe: boolean }>(
+        `select exists(
+           select 1 from usuarios
+           where deleted_at is null and lower(usuario) = $1
+         ) as existe`,
+        [data.usuario]
+      )
+    );
+
+    res.json({ usuario: data.usuario, disponible: !resultado.rows[0]?.existe });
+  })
+);
 
 registroRouter.post(
   '/registro',
@@ -88,6 +125,37 @@ registroRouter.post(
         ]
       );
       const empresaId = empresa.rows[0].id;
+
+      // La cuenta del propietario se crea en la misma transacción que el
+      // negocio cuando la app envía usuario + hash del PIN. El índice único
+      // global sobre lower(usuario) impide duplicados también entre negocios
+      // distintos; si choca, se revierte todo (empresa, licencia y dispositivo).
+      let usuarioCreado: UsuarioRow | null = null;
+      if (data.usuario && data.pinHash) {
+        try {
+          const usuario = await client.query<UsuarioRow>(
+            `insert into usuarios
+               (empresa_id, nombre, usuario, rol, activo, password_hash)
+             values ($1, $2, $3, 'propietario', true, $4)
+             returning id, nombre, usuario, rol::text as rol, activo, version`,
+            [empresaId, data.propietario, data.usuario, data.pinHash]
+          );
+          usuarioCreado = usuario.rows[0];
+        } catch (error) {
+          const pgError = error as { code?: string; constraint?: string };
+          if (
+            pgError.code === '23505' &&
+            pgError.constraint?.startsWith('ux_usuarios_')
+          ) {
+            throw new ApiError(
+              409,
+              'USUARIO_DUPLICADO',
+              'Ese nombre de usuario ya está en uso. Elige otro.'
+            );
+          }
+          throw error;
+        }
+      }
 
       // Todo negocio nuevo nace con una prueba gratis de 7 días, con todas las
       // funciones y sin días de gracia. Al vencer pasa a modo consulta hasta
@@ -182,6 +250,7 @@ registroRouter.post(
           nombre: data.nombre,
           plan: planRow.codigo,
           dispositivoId: dispositivoRow.id,
+          usuarioId: usuarioCreado?.id ?? null,
           pruebaGratis: true,
           diasPrueba: PRUEBA_GRATIS_DIAS,
           venceEn: venceEn.toISOString(),
@@ -202,6 +271,7 @@ registroRouter.post(
         }),
         dispositivo: dispositivoRow,
         estadoLicencia: 'activa',
+        ...(usuarioCreado ? { usuario: usuarioCreado } : {}),
       };
     });
 

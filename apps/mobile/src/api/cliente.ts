@@ -53,6 +53,15 @@ export interface RespuestaRegistro {
   licenciaToken?: string | null;
   venceEn?: string;
   features?: string[];
+  /** Cuenta del administrador ya creada en el servidor (backend nuevo). */
+  usuario?: {
+    id: string;
+    nombre: string;
+    usuario: string;
+    rol: string;
+    activo: boolean;
+    version: number;
+  };
 }
 
 export interface RespuestaActivacion {
@@ -263,6 +272,8 @@ export async function registrarCuenta(
     propietario: string;
     email?: string;
     telefono?: string;
+    usuario: string;
+    pinHash: string;
     fingerprint: string;
     nombreDispositivo: string;
     plataforma: string;
@@ -277,6 +288,41 @@ export async function registrarCuenta(
       body: JSON.stringify({ ...input, planCodigo: 'basico' }),
     },
     false
+  );
+}
+
+export interface RespuestaDisponibilidadUsuario {
+  usuario: string;
+  disponible: boolean;
+}
+
+export async function consultarUsuarioDisponiblePublico(
+  db: SQLiteDatabase,
+  usuario: string
+): Promise<RespuestaDisponibilidadUsuario> {
+  const params = new URLSearchParams({ usuario });
+  return solicitar<RespuestaDisponibilidadUsuario>(
+    db,
+    `/api/registro/usuario-disponible?${params.toString()}`,
+    { method: 'GET' },
+    false,
+    8_000
+  );
+}
+
+export async function consultarUsuarioDisponible(
+  db: SQLiteDatabase,
+  usuario: string,
+  exceptoId?: string
+): Promise<RespuestaDisponibilidadUsuario> {
+  const params = new URLSearchParams({ usuario });
+  if (exceptoId) params.set('exceptoId', exceptoId);
+  return solicitar<RespuestaDisponibilidadUsuario>(
+    db,
+    `/api/device/usuario-disponible?${params.toString()}`,
+    { method: 'GET' },
+    true,
+    8_000
   );
 }
 

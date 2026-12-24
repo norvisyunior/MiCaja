@@ -895,29 +895,42 @@ export async function limpiarCatalogoDemo(db: SQLiteDatabase): Promise<void> {
  */
 export async function asegurarUsernames(db: SQLiteDatabase): Promise<void> {
   const filas = await db.getAllAsync<{ id: number; nombre: string; usuario: string | null }>(
-    `SELECT id, nombre, usuario FROM usuarios`
+    `SELECT id, nombre, usuario FROM usuarios ORDER BY id ASC`
   );
 
   const usados = new Set<string>();
+  const cambios = new Map<number, string>();
+  const pendientes: typeof filas = [];
+
+  // Los usuarios que ya tienen un nombre válido conservan el suyo (el primero
+  // en caso de duplicados históricos). Los vacíos y duplicados se resuelven
+  // después para que no roben el nombre a una cuenta existente.
   for (const fila of filas) {
     const actual = normalizarUsuario(fila.usuario ?? '');
-    if (actual) usados.add(actual);
+    if (actual && !usados.has(actual)) {
+      usados.add(actual);
+      if (fila.usuario !== actual) cambios.set(fila.id, actual);
+    } else {
+      pendientes.push(fila);
+    }
   }
 
-  for (const fila of filas) {
+  for (const fila of pendientes) {
     const actual = normalizarUsuario(fila.usuario ?? '');
-    if (actual) continue;
-
-    const base = generarUsuarioDesdeNombre(fila.nombre);
+    const base = actual || generarUsuarioDesdeNombre(fila.nombre);
     let candidato = base;
     let numero = 2;
     while (usados.has(candidato)) {
       const sufijo = String(numero++);
-      candidato = `${base.slice(0, 20 - sufijo.length)}${sufijo}`;
+      candidato = `${base.slice(0, Math.max(1, 20 - sufijo.length))}${sufijo}`;
     }
 
     usados.add(candidato);
-    await db.runAsync(`UPDATE usuarios SET usuario = ? WHERE id = ?`, candidato, fila.id);
+    cambios.set(fila.id, candidato);
+  }
+
+  for (const [id, usuario] of cambios) {
+    await db.runAsync(`UPDATE usuarios SET usuario = ? WHERE id = ?`, usuario, id);
   }
 }
 

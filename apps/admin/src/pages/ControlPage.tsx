@@ -1,6 +1,13 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Navigate, useParams } from 'react-router-dom';
-import { api, apiControl, type FilaControl, type ListaControl, type ParametrosControl } from '../api/client';
+import {
+  api,
+  apiControl,
+  ErrorApi,
+  type FilaControl,
+  type ListaControl,
+  type ParametrosControl,
+} from '../api/client';
 import type { Empresa } from '../api/types';
 import {
   Aviso,
@@ -369,6 +376,27 @@ export function ControlPage() {
     const empresa = formulario.empresa_id || empresaId;
     const activo = formulario.activo === 'true';
     try {
+      if (
+        slug === 'usuarios' &&
+        (accion.tipo === 'crear' || accion.tipo === 'editar') &&
+        formulario.usuario?.trim()
+      ) {
+        try {
+          const disponibilidad = await apiControl.usuarioDisponible(
+            formulario.usuario.trim(),
+            accion.tipo === 'editar' ? id : undefined
+          );
+          if (!disponibilidad.disponible) {
+            throw new Error('Ese nombre de usuario ya está en uso. Elige otro.');
+          }
+        } catch (fallo) {
+          const endpointAusente =
+            fallo instanceof ErrorApi &&
+            (fallo.estado === 404 || fallo.codigo === 'NO_ENCONTRADO');
+          // Un backend anterior sin endpoint de disponibilidad lo rechaza al guardar.
+          if (!endpointAusente) throw fallo;
+        }
+      }
       if (accion.tipo === 'crear') {
         if (slug === 'usuarios') {
           await apiControl.crearUsuario({ empresaId: empresa, nombre: formulario.nombre, usuario: formulario.usuario, rol: formulario.rol, activo });

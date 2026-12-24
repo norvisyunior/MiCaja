@@ -11,8 +11,9 @@ import {
 } from 'react-native';
 import { useSQLiteContext } from 'expo-sqlite';
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
-import { registrarCuenta } from '../api/cliente';
+import { ErrorApi, registrarCuenta, type RespuestaRegistro } from '../api/cliente';
 import { CLAVE_FINGERPRINT_DISPOSITIVO, CLAVE_ROL_ACTIVACION } from '../api/config';
+import { consultarDisponibilidadPublica } from '../sync/disponibilidadUsuario';
 import {
   APP_VERSION,
   guardarActivacion,
@@ -38,25 +39,30 @@ import {
 } from '../components/UI';
 import { PantallaCodigoRecuperacion } from '../components/CodigoRecuperacion';
 import { fuentes, radius, spacing, typography } from '../theme';
-import { esPinValido } from '../utils/pin';
+import { crearPinHash, esPinValido } from '../utils/pin';
 import {
+  esCorreoValido,
   esUsuarioValido,
+  generarUsuarioDesdeCorreo,
   generarUsuarioDesdeNombre,
   normalizarUsuario,
 } from '../utils/usuario';
 
+const MENSAJE_USUARIO_OCUPADO = 'Ese nombre de usuario ya está en uso. Elige otro.';
+
 function mensajeDeError(error: unknown): string {
+  if (error instanceof ErrorApi && error.codigo === 'USUARIO_DUPLICADO') {
+    return MENSAJE_USUARIO_OCUPADO;
+  }
   return error instanceof Error ? error.message : 'No se pudo completar el registro.';
 }
 
 export default function RegistroScreen({
   onAtras,
   onIniciarSesion,
-  onConfigurarLocal,
 }: {
   onAtras: () => void;
   onIniciarSesion: () => void;
-  onConfigurarLocal: () => void;
 }) {
   const db = useSQLiteContext();
   const iniciar = useSesion((s) => s.iniciar);
@@ -64,6 +70,7 @@ export default function RegistroScreen({
 
   const [nombreNegocio, setNombreNegocio] = useState('');
   const [propietario, setPropietario] = useState('');
+  const [correo, setCorreo] = useState('');
   const [usuario, setUsuario] = useState('');
   const [usuarioTocado, setUsuarioTocado] = useState(false);
   const [pin, setPin] = useState('');
@@ -79,6 +86,8 @@ export default function RegistroScreen({
   const usuarioLimpio = normalizarUsuario(usuario);
   const negocioLimpio = nombreNegocio.trim();
   const adminLimpio = propietario.trim();
+  const correoLimpio = correo.trim().toLowerCase();
+  const usuarioSugerido = generarUsuarioDesdeCorreo(correo);
 
   function validar(): boolean {
     if (!negocioLimpio) {
@@ -87,6 +96,10 @@ export default function RegistroScreen({
     }
     if (!adminLimpio) {
       setError('Escribe el nombre del administrador.');
+      return false;
+    }
+    if (correoLimpio && !esCorreoValido(correoLimpio)) {
+      setError('Escribe un correo electrónico válido o déjalo vacío.');
       return false;
     }
     if (!esUsuarioValido(usuarioLimpio)) {
@@ -104,19 +117,35 @@ export default function RegistroScreen({
     return true;
   }
 
-  async function crearAdministrador(nombreNegocioRegistrado: string) {
+  async function crearAdministrador(
+    nombreNegocioRegistrado: string,
+    usuarioRemoto: RespuestaRegistro['usuario'],
+    pinHash: string
+  ) {
     if (await existeNombreUsuario(db, usuarioLimpio)) {
-      throw new Error('Ese nombre de usuario ya está en uso en este dispositivo.');
+      throw new Error(MENSAJE_USUARIO_OCUPADO);
     }
 
     await guardarSetting(db, 'nombre_negocio', nombreNegocioRegistrado || negocioLimpio);
-    const { id, codigoRecuperacion: codigo } = await crearUsuario(db, {
-      nombre: adminLimpio,
-      usuario: usuarioLimpio,
-      rol: 'admin',
-      activo: true,
-      pin,
-    });
+    const { id, codigoRecuperacion: codigo } = await crearUsuario(
+      db,
+      {
+        nombre: adminLimpio,
+        usuario: usuarioLimpio,
+        rol: 'admin',
+        activo: true,
+        pin,
+      },
+      {
+        pinHash,
+        ...(usuarioRemoto
+          ? {
+              uuid: usuarioRemoto.id,
+              version: Math.max(1, usuarioRemoto.version),
+            }
+          : {}),
+      }
+    );
     setUsuarioCreado({
       id,
       nombre: adminLimpio,
@@ -136,17 +165,26 @@ export default function RegistroScreen({
 
     try {
       if (await existeNombreUsuario(db, usuarioLimpio)) {
-        setError('Ese nombre de usuario ya está en uso en este dispositivo.');
+        setError(MENSAJE_USUARIO_OCUPADO);
+        return;
+      }
+      if ((await consultarDisponibilidadPublica(db, usuarioLimpio)) === 'ocupado') {
+        setError(MENSAJE_USUARIO_OCUPADO);
         return;
       }
 
       const fingerprint = await obtenerFingerprintDispositivo(db);
-      // El backend nuevo entrega la licencia firmada de prueba gratis de 7
-      // días ya activa. Si el servidor es anterior, el negocio queda pendiente
-      // hasta que el administrador lo active.
+      const pinHash = await crearPinHash(pin);
+      // El backend nuevo crea también la cuenta del administrador dentro de
+      // la misma transacción y rechaza el registro si el usuario ya existe en
+      // cualquier negocio. Si el servidor es anterior, la cuenta se crea solo
+      // localmente y se sincroniza después como antes.
       const registro = await registrarCuenta(db, {
         nombre: negocioLimpio,
         propietario: adminLimpio,
+        email: correoLimpio || undefined,
+        usuario: usuarioLimpio,
+        pinHash,
         fingerprint,
         nombreDispositivo: await nombreDispositivoPorDefecto(db),
         plataforma: plataformaActual(),
@@ -175,7 +213,7 @@ export default function RegistroScreen({
       setPruebaGratisActiva(conPrueba);
       await guardarSetting(db, CLAVE_FINGERPRINT_DISPOSITIVO, fingerprint);
       await guardarSetting(db, CLAVE_ROL_ACTIVACION, 'propietario');
-      await crearAdministrador(registro.empresa.nombre);
+      await crearAdministrador(registro.empresa.nombre, registro.usuario, pinHash);
     } catch (fallo) {
       setError(mensajeDeError(fallo));
     } finally {
@@ -280,11 +318,27 @@ export default function RegistroScreen({
                 icono="person"
               />
               <Campo
+                etiqueta="Correo electrónico (opcional)"
+                valor={correo}
+                onChange={(texto) => {
+                  setCorreo(texto);
+                  if (error) setError(null);
+                }}
+                placeholder="Ej.: maria@correo.com"
+                icono="email"
+                teclado="email-address"
+                autoCapitalize="none"
+                autoCorrect={false}
+                autoComplete="email"
+                textContentType="emailAddress"
+              />
+              <Campo
                 etiqueta="Usuario de acceso"
                 valor={usuario}
                 onChange={(texto) => {
                   setUsuarioTocado(true);
                   setUsuario(texto.replace(/\s/g, '').toLowerCase());
+                  if (error) setError(null);
                 }}
                 placeholder="Ej.: usuario123"
                 icono="alternate-email"
@@ -293,6 +347,20 @@ export default function RegistroScreen({
                 autoComplete="username"
                 maxLength={20}
               />
+              {usuarioSugerido && usuarioSugerido !== usuarioLimpio ? (
+                <Boton
+                  titulo={`Usar inicio del correo: ${usuarioSugerido}`}
+                  icono="alternate-email"
+                  variante="secundario"
+                  tamanio="sm"
+                  onPress={() => {
+                    setUsuario(usuarioSugerido);
+                    setUsuarioTocado(true);
+                    setError(null);
+                  }}
+                  estilo={{ marginTop: -spacing.xs, marginBottom: spacing.md }}
+                />
+              ) : null}
               <Campo
                 etiqueta="Contraseña *"
                 valor={pin}
@@ -356,15 +424,6 @@ export default function RegistroScreen({
                 tamanio="md"
                 onPress={onIniciarSesion}
                 estilo={{ marginTop: spacing.md }}
-              />
-
-              <Boton
-                titulo="Configurar sin conexión"
-                icono="wifi-off"
-                variante="fantasma"
-                tamanio="sm"
-                onPress={onConfigurarLocal}
-                estilo={{ marginTop: spacing.sm }}
               />
             </View>
           </ScrollView>
